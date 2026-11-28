@@ -28,7 +28,7 @@ object ClientSpec extends ZIOSpecDefault:
           dkq           <- ZIO.service[Deployment]
           name           = dkq.queue("client-roundtrip")
           (queue, _)    <- clients(dkq.a)
-          producer      <- Provider(queue).producerWith[Order](name)(order => MessageId(order.id) -> MessageKey(order.customer))
+          producer      <- Provider(queue).producerWith[Order](Provider.ProducerConfig(name))(order => MessageId(order.id) -> MessageKey(order.customer))
           consumer      <- Provider(queue).consumer[Order](consuming(name))
           _             <- producer.emit(Order("o-1", "c-9", lines = 3))
           worked        <- Ref.make(List.empty[Order])
@@ -46,7 +46,7 @@ object ClientSpec extends ZIOSpecDefault:
           dkq         <- ZIO.service[Deployment]
           name         = dkq.queue("client-heartbeat")
           (queue, _)  <- clients(dkq.a)
-          producer    <- Provider(queue).producerWith[Order](name)(order => MessageId(order.id) -> MessageKey(order.customer))
+          producer    <- Provider(queue).producerWith[Order](Provider.ProducerConfig(name))(order => MessageId(order.id) -> MessageKey(order.customer))
           consumer    <- Provider(queue).consumer[Order](consuming(name))
           _           <- producer.emit(Order("slow", "c-1", lines = 1))
           _           <- consumer.consume(_ => ZIO.sleep(lease.multipliedBy(3)))

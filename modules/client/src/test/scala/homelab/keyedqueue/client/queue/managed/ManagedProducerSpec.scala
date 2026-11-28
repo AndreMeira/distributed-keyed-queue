@@ -24,51 +24,61 @@ object ManagedProducerSpec extends ZIOSpecDefault:
     test("a value is sent under the name and key it gives for itself") {
       for
         client   <- fake
-        producer <- Provider(client).producerWith[Order]("orders")(value => MessageId(value.id) -> MessageKey(value.customer))
+        producer <-
+          Provider(client).producerWith[Order](Provider.ProducerConfig("orders"))(value => MessageId(value.id) -> MessageKey(value.customer))
         _        <- producer.emit(order)
         sent     <- client.sent.get
       yield assertTrue(
-        sent.map(_._1) == Chunk("orders"),
-        sent.map(_._2.id) == Chunk(MessageId("o-1")),
-        sent.map(_._2.key) == Chunk(MessageKey("c-9")),
-        sent.map(_._2.payloadType) == Chunk("order.v2"),
-        sent.map(_._2.encoding) == Chunk(MessageEncoder.protobuf),
+        sent.map(_.queue) == Chunk("orders"),
+        sent.map(_.message.id) == Chunk(MessageId("o-1")),
+        sent.map(_.message.key) == Chunk(MessageKey("c-9")),
+        sent.map(_.message.payloadType) == Chunk("order.v2"),
+        sent.map(_.message.encoding) == Chunk(MessageEncoder.protobuf),
       )
     },
     test("the same value sends the same id, so a repeated emit is one message rather than two") {
       for
         client   <- fake
-        producer <- Provider(client).producer[Order]("orders")
+        producer <- Provider(client).producer[Order](Provider.ProducerConfig("orders"))
         _        <- producer.emit(order) *> producer.emit(order)
         sent     <- client.sent.get
-      yield assertTrue(sent.map(_._2.id).distinct == Chunk(MessageId("o-1")), sent.length == 2)
+      yield assertTrue(sent.map(_.message.id).distinct == Chunk(MessageId("o-1")), sent.length == 2)
     },
     test("the bytes are the encoder's, and read back as the value") {
       for
         client   <- fake
-        producer <- Provider(client).producer[Order]("orders")
+        producer <- Provider(client).producer[Order](Provider.ProducerConfig("orders"))
         _        <- producer.emit(order)
         sent     <- client.sent.get
         arrived   = sent.map(outgoing =>
                       Message.Incoming(
-                        outgoing._2.key,
-                        outgoing._2.id,
-                        outgoing._2.payloadType,
-                        outgoing._2.encoding,
-                        outgoing._2.payload,
+                        outgoing.message.key,
+                        outgoing.message.id,
+                        outgoing.message.payloadType,
+                        outgoing.message.encoding,
+                        outgoing.message.payload,
                         Instant.EPOCH,
                         attempt = 1,
                       )
                     )
       yield assertTrue(arrived.map(MessageDecoder.derive[Order].decode) == Chunk(Right(order)))
     },
+    test("a producer keeps the first by default, and replaces when configured to") {
+      for
+        client    <- fake
+        keeping   <- Provider(client).producer[Order](Provider.ProducerConfig("orders"))
+        replacing <- Provider(client).producer[Order](Provider.ProducerConfig("orders", OnDuplicate.Replace))
+        _         <- keeping.emit(order) *> replacing.emit(order)
+        sent      <- client.sent.get
+      yield assertTrue(sent.map(_.onDuplicate) == Chunk(OnDuplicate.KeepFirst, OnDuplicate.Replace))
+    },
     test("emitMany sends each in order") {
       for
         client   <- fake
-        producer <- Provider(client).producer[Order]("orders")
+        producer <- Provider(client).producer[Order](Provider.ProducerConfig("orders"))
         _        <- producer.emitMany(Chunk(order, Order("o-2", "c-9")))
         sent     <- client.sent.get
-      yield assertTrue(sent.map(_._2.id) == Chunk(MessageId("o-1"), MessageId("o-2")))
+      yield assertTrue(sent.map(_.message.id) == Chunk(MessageId("o-1"), MessageId("o-2")))
     },
   )
 
@@ -88,13 +98,13 @@ object ManagedProducerSpec extends ZIOSpecDefault:
       override def messageKey(value: Order): MessageKey = MessageKey(value.customer)
 
     /** A client that records what it was asked to send. */
-    final class Fake(val sent: Ref[Chunk[(String, Message.Outgoing)]]) extends QueueClient:
+    final class Fake(val sent: Ref[Chunk[EnqueueRequest]]) extends QueueClient:
 
       override def schedule(request: ScheduleRequest): IO[ServiceError, ScheduleResponse] =
         ZIO.succeed(ScheduleResponse.Recorded(request.deliverAfter))
 
       override def enqueue(request: EnqueueRequest): IO[ServiceError, EnqueueResponse] =
-        sent.update(_ :+ (request.queue, request.message)).as(EnqueueResponse(3L))
+        sent.update(_ :+ request).as(EnqueueResponse(3L))
 
       override def dequeue(request: DequeueRequest): IO[ServiceError, DequeueResponse] =
         ZIO.succeed(DequeueResponse.Idle)
@@ -105,4 +115,4 @@ object ManagedProducerSpec extends ZIOSpecDefault:
       override def heartbeat(request: HeartbeatRequest): IO[ServiceError, HeartbeatResponse] =
         ZIO.succeed(HeartbeatResponse(Chunk.empty, Instant.EPOCH, 30.seconds))
 
-    def fake = Ref.make(Chunk.empty[(String, Message.Outgoing)]).map(Fake(_))
+    def fake = Ref.make(Chunk.empty[EnqueueRequest]).map(Fake(_))

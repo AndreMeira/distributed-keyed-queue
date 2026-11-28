@@ -2,7 +2,7 @@
 title: "Consuming and producing with the queue client"
 type: learning-material
 status: current
-updated: 2026-11-01
+updated: 2026-11-28
 tags: [client, queue, consumer, producer, heartbeat, schema, zio]
 ---
 
@@ -61,7 +61,7 @@ given MessageEncoder[Order]  = MessageEncoder.deriveAs("order.v2")
 ZIO.scoped:
   for
     client   <- QueueClient.scoped(Endpoint("dkq", 9000))
-    producer <- Provider(client).producerWith[Order]("orders"): order =>
+    producer <- Provider(client).producerWith[Order](Provider.ProducerConfig("orders")): order =>
                   MessageId(order.id) -> MessageKey(order.customer)
     _        <- producer.emit(Order("o-1", "c-9", lines = 3))
   yield ()
@@ -86,8 +86,19 @@ given Partition[Order] with
   override def messageId(order: Order): MessageId   = MessageId(order.id)
   override def messageKey(order: Order): MessageKey = MessageKey(order.customer)
 
-producer <- Provider(client).producer[Order]("orders")
+producer <- Provider(client).producer[Order](Provider.ProducerConfig("orders"))
 ```
+
+A message whose id is already queued for its key is dropped by default, which is what makes a retried `emit`
+harmless. For a value that states something rather than reports an event, where only the latest is worth
+delivering, ask the producer to replace instead:
+
+```scala
+producer <- Provider(client).producer[Order](Provider.ProducerConfig("orders", OnDuplicate.Replace))
+```
+
+The replacement takes the queued message's place in line; a copy already in flight stays with its consumer, and
+the next claim gets the new content ([`guarantees.md`](../architecture/guarantees.md), D6).
 
 ## Consuming
 
