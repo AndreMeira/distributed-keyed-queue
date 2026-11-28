@@ -6,7 +6,7 @@ import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.queue.QueueClient
 import homelab.keyedqueue.client.queue.model.{ Message, MessageId, MessageKey }
 import homelab.keyedqueue.client.queue.request.EnqueueRequest
-import homelab.keyedqueue.client.queue.{ MessageEncoder, Partition }
+import homelab.keyedqueue.client.queue.{ MessageEncoder, Partition, Provider }
 import zio.*
 
 
@@ -18,14 +18,14 @@ import zio.*
  * which is a measure rather than a decision.
  *
  * @param client what the calls are made through
- * @param queue which queue it sends to
+ * @param config which queue it sends to, and what its messages do to one with the same id
  * @param partition what names a value: its id, and the key whose order it takes its place in
  * @param encoder what writes the value, and what names the format it was written in
  * @tparam A what it sends
  */
 final private[queue] class ManagedProducer[A: MessageEncoder as encoder](
   client: QueueClient,
-  queue: String,
+  config: Provider.ProducerConfig,
   partition: Partition[A],
 ) extends Producer[ServiceError, A]:
 
@@ -37,4 +37,4 @@ final private[queue] class ManagedProducer[A: MessageEncoder as encoder](
    */
   override def emit(value: A): IO[ServiceError, Unit] =
     val message = MessageEncoder.message(partition.messageKey(value), partition.messageId(value), value)
-    client.enqueue(EnqueueRequest(queue, message)).unit
+    client.enqueue(EnqueueRequest(config.queue, message, config.onDuplicate)).unit

@@ -42,14 +42,14 @@ final private[client] class ManagedProvider(client: QueueClient) extends Provide
     yield ManagedBatch(client, heartbeat, config)
 
   /**
-   * @param name which queue to send to
+   * @param config which queue to send to, and what its messages do to one with the same id
    * @tparam A what it sends, which needs a [[queue.Partition]] in scope to name it
    * @return the producer
    */
   override def producer[A: {MessageEncoder, queue.Partition as partition}](
-    name: String
+    config: Provider.ProducerConfig
   ): UIO[Producer[AdapterError, A]] =
-    ZIO.succeed(ManagedProducer(client, name, partition))
+    ZIO.succeed(ManagedProducer(client, config, partition))
 
   /**
    * @param name which queue to send to

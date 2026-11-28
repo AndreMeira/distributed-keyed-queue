@@ -3,10 +3,10 @@ package homelab.keyedqueue.client.queue
 
 import homelab.common.error.ApplicationError.AdapterError
 import homelab.common.messaging.{ Consumer, Producer }
-import homelab.keyedqueue.client.queue.Provider.{ BatchConsumerConfig, ConsumerConfig, unreadable }
+import homelab.keyedqueue.client.queue.Provider.{ BatchConsumerConfig, ConsumerConfig, ProducerConfig, unreadable }
 import homelab.keyedqueue.client.queue.managed.ManagedProvider
 import homelab.keyedqueue.client.ServiceError
-import homelab.keyedqueue.client.queue.model.{ Message, MessageId, MessageKey, Ready }
+import homelab.keyedqueue.client.queue.model.{ Message, MessageId, MessageKey, OnDuplicate, Ready }
 import zio.*
 
 
@@ -111,33 +111,34 @@ trait Provider:
    *
    * What its messages are called is the encoder's, which states a name or states that nobody gave one.
    *
-   * @param name which queue to send to
+   * @param config which queue to send to, and what its messages do to one with the same id
    * @tparam A what it sends, which needs a [[Partition]] in scope to name it
    * @return the producer
    */
-  def producer[A: {MessageEncoder, Partition}](name: String): UIO[Producer[AdapterError, A]]
+  def producer[A: {MessageEncoder, Partition}](config: ProducerConfig): UIO[Producer[AdapterError, A]]
 
   /**
    * The same, for a type whose naming is stated at the call rather than given for the type.
    *
-   * @param name which queue to send to
+   * @param config which queue to send to, and what its messages do to one with the same id
    * @param parts what names a value: its id, and the key whose order it takes its place in
    * @tparam A what it sends
    * @return the producer
    */
   def producerWith[A: MessageEncoder](
-    name: String
+    config: ProducerConfig
   )(
     parts: A => (MessageId, MessageKey)
   ): UIO[Producer[AdapterError, A]] =
     given Partition[A] = Partition.from(parts)
-    producer(name)
+    producer(config)
 
   /**
    * A producer of signals for one queue: a value names the key worth looking at, and carries nothing else.
    *
    * The id is fresh on every emit, so a repeated signal is a second message and not the same one arriving
-   * twice. A consumer sees one announcement per call, and a batch of them says what one of them says.
+   * twice. A consumer sees one announcement per call, and a batch of them says what one of them says. With no id
+   * ever repeated, there is no duplicate to decide about, which is why it takes no [[ProducerConfig]].
    *
    * @param name which queue to send to
    * @return the producer
@@ -195,3 +196,15 @@ object Provider:
     patience: Duration = 20.seconds,
     retryAfter: Duration = Duration.Zero,
   )
+
+  /**
+   * What one producer does, beyond which queue it sends to.
+   *
+   * Fixed for the producer rather than chosen per value, because `emit` carries only the value.
+   *
+   * @param queue which queue to send to
+   * @param onDuplicate what its messages do to one with the same id already in their key's backlog: by default the
+   *                    one already there wins, which makes a retried emit harmless; `Replace` sends the latest
+   *                    content instead, for a value that states something rather than reports an event
+   */
+  final case class ProducerConfig(queue: String, onDuplicate: OnDuplicate = OnDuplicate.KeepFirst)
