@@ -66,7 +66,7 @@ object StoredMessage:
    * @return the stamp's bytes
    */
   def stamp(message: Message): Chunk[Byte] =
-    Chunk.fromArray(v1.Message(sentAt = Outbound.toProto(message).sentAt).toByteArray)
+    Chunk.fromArray(v1.Message(sentAt = message.sentAt.map(Outbound.timestamp)).toByteArray)
 
   /**
    * The form a store keeps, as its scripts build it from [[content]] and [[stamp]].

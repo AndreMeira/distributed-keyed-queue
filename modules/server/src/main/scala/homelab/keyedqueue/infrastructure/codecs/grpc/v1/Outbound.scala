@@ -100,10 +100,12 @@ object Outbound:
   /**
    * An instant as a protobuf `Timestamp`.
    *
+   * Visible to the other codecs so the stored form's stamp is built from it, without serialising a whole message.
+   *
    * @param instant the instant
    * @return its `Timestamp`
    */
-  private def timestamp(instant: Instant): Timestamp =
+  private[codecs] def timestamp(instant: Instant): Timestamp =
     Timestamp(seconds = instant.getEpochSecond, nanos = instant.getNano)
 
   extension (response: EnqueueResponse)
