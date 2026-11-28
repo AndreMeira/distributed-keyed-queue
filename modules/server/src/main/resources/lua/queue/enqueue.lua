@@ -8,10 +8,14 @@
 -- KEYS[5] payloads   hash  message id -> the message itself
 -- KEYS[6] wake       stream  one entry per key made claimable
 -- KEYS[7] sequence   string  the counter that scores `ready`; arrival order, not a clock
+-- KEYS[8] owned      set   the ids this key's live claim owns and has not settled
+-- KEYS[9] attempts   hash  this key's message id -> delivery count
+-- KEYS[10] replaced  set   the ids the live claim owns whose content was replaced since it took them
 -- ARGV[1] key
 -- ARGV[2] id         the message's id, unique among this key's queued messages
 -- ARGV[3] payload
 -- ARGV[4] queue      named in the wake entry, because the stream is shared by the whole partition
+-- ARGV[5] mode       'keep' to keep a message already queued under this id, 'replace' to replace its content
 -- returns            the key's queue depth after the append
 --
 -- '''A key must be accounted for exactly once.''' It is accounted for when it is in `ready`, or held by a
@@ -25,23 +29,42 @@
 -- '''Ids in the list, messages in a hash.''' The list is what carries order; the hash is what carries cargo.
 -- Splitting them is what lets everything else address a message by name — discard this one, look at the next
 -- three — without Redis having to read inside a payload it cannot parse.
-local ready, claimed, delayed, msgs, payloads, wake, sequence =
-  KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7]
-local key, id, payload, queue = ARGV[1], ARGV[2], ARGV[3], ARGV[4]
+local ready, claimed, delayed, msgs, payloads, wake, sequence, owned, attempts, replaced =
+  KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7], KEYS[8], KEYS[9], KEYS[10]
+local key, id, payload, queue, mode = ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5]
 
 -- `delayed` is shared by every queue of the partition, so a key is named in it with its queue, length-prefixed
 -- so no character of a queue name can pass for a separator (see backoff.lua).
 local held = #queue .. ':' .. queue .. key
 
--- HSETNX rather than HSET, and the whole append hangs off it: an id already queued for this key is the same
--- message arriving twice — a producer retrying an at-least-once send — and enqueuing it again would deliver
--- it twice. Accepted silently rather than refused, because from the producer's side the message *is* queued,
--- which is what it asked for.
+-- The whole append hangs off whether the id is already in this key's backlog, queued or in flight: a claimed
+-- message stays in `payloads` until it is acknowledged.
 --
 -- The dedupe window is the key's current backlog, not all time: the id leaves this hash when the message is
 -- settled, so the same id may be sent again afterwards. Anything wider would need a record of every id ever
 -- seen, and a policy for when to forget it.
-if redis.call('HSETNX', payloads, id, payload) == 1 then
+local existing = redis.call('HGET', payloads, id)
+
+-- '''Keep the first (D5).''' An id already there is the same message arriving twice — a producer retrying an
+-- at-least-once send — and enqueuing it again would deliver it twice. Accepted silently rather than refused,
+-- because from the producer's side the message *is* queued, which is what it asked for.
+--
+-- '''Replace (D6).''' The new content takes the old one's place in line, and its delivery count starts again:
+-- to its consumer it is a new message. Nothing moves, so the key is accounted for where it already was. A copy in
+-- flight is left with its consumer, which already has it; marking the id is what makes that consumer's settle a
+-- no-op on the message (settle.lua), so the acknowledgement of the old content cannot delete the new one, and the
+-- claim still ends only once its consumer has settled everything it took. Identical bytes change nothing, so a
+-- retry of the same content does not cause a second delivery.
+if existing then
+  if mode == 'replace' and existing ~= payload then
+    redis.call('HSET', payloads, id, payload)
+    redis.call('HDEL', attempts, id)
+    if redis.call('SISMEMBER', owned, id) == 1 then
+      redis.call('SADD', replaced, id)
+    end
+  end
+else
+  redis.call('HSET', payloads, id, payload)
   redis.call('RPUSH', msgs, id)
 
   if redis.call('ZSCORE', ready, key) == false

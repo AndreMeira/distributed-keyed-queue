@@ -6,7 +6,7 @@ import homelab.keyedqueue.domain.types.*
 /**
  * Every Redis key one queue owns, derived from its name and the partition it falls in.
  *
- * The hash tag is the partition's, and the schema version follows it — `{p:3}:v4:q:jobs:ready`. So every
+ * The hash tag is the partition's, and the schema version follows it — `{p:3}:v5:q:jobs:ready`. So every
  * key a script touches hashes into one slot, including the wake stream the partition shares between its
  * queues, and a schema's leftovers stay findable by pattern.
  *
@@ -42,9 +42,6 @@ final case class QueueKeys(tag: KeyLayout.Tag, queue: QueueName):
 
   /** key -> claim generation. A token authorises exactly one transition. */
   val fence: RedisKey = RedisKey(s"$prefix:fence")
-
-  /** message id -> how many times it has been delivered. Per message, since a claim may own several. */
-  val attempts: RedisKey = RedisKey(s"$prefix:attempts")
 
   /**
    * The stream this queue announces on: one entry per key made claimable, appended by the same script
@@ -92,3 +89,25 @@ final case class QueueKeys(tag: KeyLayout.Tag, queue: QueueName):
    * @return the set name
    */
   def owned(key: MessageKey): RedisKey = RedisKey(s"$prefix:owned:$key")
+
+  /**
+   * That key's message id -> how many times it has been delivered.
+   *
+   * Per message, since a claim may own several, and per key, since an id is unique only within its key (D5): one
+   * hash per queue let two keys sharing an id count each other's deliveries. A replace restarts the count.
+   *
+   * @param key the key
+   * @return the hash name
+   */
+  def attempts(key: MessageKey): RedisKey = RedisKey(s"$prefix:attempts:$key")
+
+  /**
+   * The ids the key's live claim owns whose content was replaced since it took them (D6).
+   *
+   * What makes the claim's settle of such an id a no-op on the message: the content it settles is the old one, and
+   * the replacement waits in its place for the next claim. Exists only while such a claim lives; its end clears it.
+   *
+   * @param key the key
+   * @return the set name
+   */
+  def replaced(key: MessageKey): RedisKey = RedisKey(s"$prefix:replaced:$key")

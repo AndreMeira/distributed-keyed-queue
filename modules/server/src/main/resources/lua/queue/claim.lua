@@ -3,8 +3,7 @@
 -- KEYS[1] ready      zset  key -> when it became claimable (unix millis)
 -- KEYS[2] claimed    zset  key -> deadline (unix millis); the lease
 -- KEYS[3] fence      hash  key -> monotonic claim counter
--- KEYS[4] attempts   hash  message id -> how many times it has been delivered
--- ARGV[1] prefix     key namespace, e.g. {p:0}:v4:q:orders — see the note on cluster hash tags
+-- ARGV[1] prefix     key namespace, e.g. {p:0}:v5:q:orders — see the note on cluster hash tags
 -- ARGV[2] ttl        millis
 -- ARGV[3] batch      the most messages to hand over; at least 1
 -- returns            {key, token, deadline, backlog, ids, messages, attempts}, or nil when nothing is
@@ -16,10 +15,10 @@
 -- this and a blocking `BLMOVE` followed by a second call: the blocking version cannot run logic before the
 -- key has already moved.
 --
--- `msgs`, `payloads` and `owned` are built here rather than declared in KEYS, because which key is claimed
--- is not known until the pop. That is only safe because every name shares the `prefix` hash tag and
--- therefore one cluster slot.
-local ready, claimed, fence, attempts = KEYS[1], KEYS[2], KEYS[3], KEYS[4]
+-- `msgs`, `payloads`, `owned`, `attempts` and `replaced` are built here rather than declared in KEYS, because
+-- which key is claimed is not known until the pop. That is only safe because every name shares the `prefix` hash
+-- tag and therefore one cluster slot.
+local ready, claimed, fence = KEYS[1], KEYS[2], KEYS[3]
 local prefix, ttl, batch = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3])
 
 -- The lowest score, which is the oldest: every writer scores a key with the moment it became claimable, so
@@ -36,6 +35,7 @@ local key = popped[1]
 local msgs     = prefix .. ':msgs:' .. key
 local payloads = prefix .. ':payloads:' .. key
 local owned    = prefix .. ':owned:' .. key
+local attempts = prefix .. ':attempts:' .. key
 
 -- The head of the list, oldest first. RPUSH in enqueue.lua plus reading from index 0 here is FIFO; reading
 -- from the tail would make it a stack and silently reverse the per-key ordering this design guarantees.
@@ -52,6 +52,10 @@ now = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
 
 redis.call('ZADD', claimed, now + ttl, key)
 redis.call('SADD', owned, unpack(ids))
+
+-- A claim starts with no id marked as replaced (enqueue.lua, settle.lua). The claim before it cleared its marks when
+-- it ended, by settle or reclaim; deleting here too keeps that true whatever ended it.
+redis.call('DEL', prefix .. ':replaced:' .. key)
 
 -- Per message, not per key: with several owned at once, "how many times has this been delivered" is a
 -- question about a message. A nacked message keeps its count and climbs on redelivery, which is what makes

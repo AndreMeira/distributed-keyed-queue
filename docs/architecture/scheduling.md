@@ -2,7 +2,7 @@
 title: "Scheduling — a message that becomes claimable after a delay, and what moves it"
 type: architecture
 status: current
-updated: 2026-11-14
+updated: 2026-11-28
 tags: [schedule, delayed-delivery, timer, mover, redis, lua, lateness]
 ---
 
@@ -20,11 +20,14 @@ what was weighed and dropped, is in [`../research/message-scheduling.md`](../res
   instance's clock is compared with anything. Required and greater than zero (an unset `Duration` reads as zero
   and is refused: "deliver now" is `Enqueue`); at most `max-schedule-ahead` (7 days by default), refused rather
   than clamped beyond it.
-- **The first schedule of an id wins.** A schedule for an id already scheduled for the key is ignored and
-  answered `scheduled = false` with the earlier one's remaining time. There is no rescheduling and no cancel: to
-  move a deadline, schedule a new message with its own id.
-- **An id is compared with the key's queued messages only when the message is moved**, with enqueue's rule (D5):
-  an id still queued for the key means the scheduled copy is the same message, and is discarded.
+- **By default the first schedule of an id wins.** A schedule for an id already scheduled for the key is
+  ignored and answered `scheduled = false` with the earlier one's remaining time.
+- **A schedule with `on_duplicate = REPLACE` takes the earlier one's place**: its content, its due time and its
+  mode, answered `scheduled = true` with its own delay. That is how a schedule is moved. There is no cancel.
+- **An id is compared with the key's queued messages only when the message is moved**, with the mode it was
+  scheduled with: by default an id still queued for the key means the scheduled copy is the same message, and is
+  discarded (D5); under `REPLACE` its content replaces the queued copy's in place (D6), and identical bytes are
+  discarded.
 - **A moved message takes its place in its key's line then**, behind whatever was sent for the key in between.
   Messages of one key due in the same millisecond join in message-id order.
 
@@ -36,7 +39,7 @@ Per partition, not per queue, so a pass of the mover is one script per partition
 | key | type | maps |
 |---|---|---|
 | `{W}:scheduled` | zset | member → when it falls due, unix millis on the store's clock |
-| `{W}:scheduled:payloads` | hash | member → the message, until it is moved |
+| `{W}:scheduled:payloads` | hash | member → the mode (`k` or `r`, one byte) followed by the message, until it is moved |
 
 A **member** is the message's identity: `<byte length of queue>:<queue><byte length of key>:<key><message id>`,
 for example `6:orders3:c42nudge`. Keys and ids may hold any character, so no separator is safe; the
@@ -45,12 +48,14 @@ builds it from the queue, key and id it receives, and `move.lua` splits it.
 
 ## The two scripts
 
-- **`schedule.lua`** — `ZADD NX` the member at `now + delay`; when it was added, `HSET` the payload and answer
-  `{1, delay}`; otherwise answer `{0, remaining}` from the existing score.
+- **`schedule.lua`** — by default, `ZADD NX` the member at `now + delay`; when it was added, `HSET` the mode and
+  payload and answer `{1, delay}`; otherwise answer `{0, remaining}` from the existing score. Under `REPLACE`,
+  `ZADD` without `NX` and `HSET`, whether or not the member was there, and answer `{1, delay}`.
 - **`move.lua`**, one partition at a time — take up to `schedule-limit` members due by `TIME`; for each, remove it
-  and apply enqueue's rules to its key: `HSETNX` the key's `payloads` (a duplicate id is discarded), `RPUSH` its
-  `msgs`, and `ZADD ready` with the queue's own `seq` when the key is accounted for nowhere else (`ready`,
-  `claimed`, `delayed`). Then append **one wake per queue** in which a key became claimable, not one per message,
+  and apply enqueue's rules to its key, with the mode it was scheduled with: a new id is `HSET` in the key's
+  `payloads`, `RPUSH`ed to its `msgs`, and the key `ZADD`ed to `ready` with the queue's own `seq` when it is
+  accounted for nowhere else (`ready`, `claimed`, `delayed`); an id already there is discarded by default, and
+  under `REPLACE` gets the new content in place (counted as moved) unless the bytes are the same. Then append **one wake per queue** in which a key became claimable, not one per message,
   so a burst of due messages cannot trim unread entries from the stream. Answer
   `{moved, discarded, full, millis until the next entry, or -1}`.
 
@@ -109,7 +114,7 @@ Each with a `DKQ_*` override (`DKQ_MAX_SCHEDULE_AHEAD`, …). The e2e stacks set
 ## Backoffs: the same machinery for a nack's wait
 
 A nack with a backoff holds back its **key** (C6). The held-back keys wait in the partition's `{W}:delayed`
-(schema `v4`), members `<byte length of queue>:<queue><key>`, and the same machinery as for schedules releases
+(since schema `v4`), members `<byte length of queue>:<queue><key>`, and the same machinery as for schedules releases
 them on time:
 
 - **`SettleUseCase`** asks the backoffs timer for a tick at the wait's end, less the store call's round trip, in

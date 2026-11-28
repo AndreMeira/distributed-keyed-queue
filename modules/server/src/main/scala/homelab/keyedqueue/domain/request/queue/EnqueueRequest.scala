@@ -1,6 +1,7 @@
 package homelab.keyedqueue.domain.request.queue
 
 
+import homelab.keyedqueue.domain.model.queue.OnDuplicate
 import homelab.keyedqueue.domain.types.{ MessageId, MessageKey }
 import zio.Chunk
 
@@ -12,8 +13,9 @@ import java.time.Instant
  *
  * @param queue the queue to append to, as it arrived
  * @param message the message, as it arrived
+ * @param onDuplicate what it does to a message with the same id already in its key's backlog
  */
-final case class EnqueueRequest(queue: String, message: EnqueueRequest.Message)
+final case class EnqueueRequest(queue: String, message: EnqueueRequest.Message, onDuplicate: OnDuplicate = OnDuplicate.KeepFirst)
 
 
 object EnqueueRequest:

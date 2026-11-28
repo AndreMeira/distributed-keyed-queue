@@ -34,12 +34,13 @@ final private[client] class GrpcClient(stub: KeyedQueueClient, patience: Duratio
    *
    * @param queue which queue to send to
    * @param message what to send
+   * @param onDuplicate what it does to a message with the same id already in its key's backlog
    * @return how deep the key is now; aborts with the [[ServiceError]] a transport failure amounts to
    */
-  override def enqueue(queue: String, message: Message.Outgoing): IO[ServiceError, Enqueued] =
+  override def enqueue(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate): IO[ServiceError, Enqueued] =
     for
       now    <- Clock.instant
-      answer <- call(within(patience).enqueue(QueueCodecs.encode(queue, message, now)))
+      answer <- call(within(patience).enqueue(QueueCodecs.encode(queue, message, onDuplicate, now)))
     yield QueueCodecs.decode(answer)
 
   /**
@@ -48,13 +49,14 @@ final private[client] class GrpcClient(stub: KeyedQueueClient, patience: Duratio
    * @param queue which queue to send to
    * @param message what to send
    * @param deliverAfter how long from now it becomes claimable
+   * @param onDuplicate what it does to a message with the same id already scheduled, and once due queued, for its key
    * @return which schedule it will arrive by; aborts with the [[ServiceError]] a transport failure amounts to,
    *         or `Unreadable` when the answer carries no usable delay
    */
-  override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration): IO[ServiceError, Scheduled] =
+  override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration, onDuplicate: OnDuplicate): IO[ServiceError, Scheduled] =
     for
       now    <- Clock.instant
-      answer <- call(within(patience).schedule(QueueCodecs.encode(queue, message, deliverAfter, now)))
+      answer <- call(within(patience).schedule(QueueCodecs.encode(queue, message, deliverAfter, onDuplicate, now)))
       read   <- ZIO.fromEither(QueueCodecs.decode(answer))
     yield read
 

@@ -11,6 +11,7 @@ import homelab.keyedqueue.client.queue.model.{
   Message,
   MessageId,
   MessageKey,
+  OnDuplicate,
   Receipt,
   Renewed,
   Scheduled,
@@ -161,10 +162,10 @@ object ManagedConsumerSpec extends ZIOSpecDefault:
       val beats: Queue[Chunk[Receipt]],
     ) extends QueueClient:
 
-      override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration): IO[ServiceError, Scheduled] =
+      override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration, onDuplicate: OnDuplicate): IO[ServiceError, Scheduled] =
         ZIO.succeed(Scheduled.Recorded(deliverAfter))
 
-      override def enqueue(queue: String, message: Message.Outgoing): IO[ServiceError, Enqueued] =
+      override def enqueue(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate): IO[ServiceError, Enqueued] =
         ZIO.succeed(Enqueued(0L))
 
       override def dequeue(queue: String, maxWait: Duration, maxBatch: Int): IO[ServiceError, Dequeued] =

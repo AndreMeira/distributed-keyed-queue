@@ -6,7 +6,7 @@ import homelab.common.orFail
 import homelab.keyedqueue.SpecHelper.Helper
 import homelab.common.error.ValidationError
 import homelab.keyedqueue.domain.error.InvalidInput
-import homelab.keyedqueue.domain.model.queue.{ Claim, Demand, Message, Renewal, ScheduledSubmission, Settlement, Submission }
+import homelab.keyedqueue.domain.model.queue.{ Claim, Demand, Message, OnDuplicate, Renewal, ScheduledSubmission, Settlement, Submission }
 import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
 import homelab.keyedqueue.domain.request.queue.{ DequeueRequest, EnqueueRequest, ScheduleRequest, SettleRequest }
 import homelab.keyedqueue.domain.request.lock.*
@@ -158,6 +158,16 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
             Message(MessageKey("k1"), MessageId("m1"), "test.Text/v1", "application/json", None, Chunk.empty),
           )
         )
+      )
+    },
+    test("what a message does to a duplicate is carried to the store as it was asked, keeping the first by default") {
+      val replacing = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1"), OnDuplicate.Replace))
+      val keeping   = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1")))
+      val schedule  = validation.parse(ScheduleRequest("jobs", Helper.requestMessage("k1"), 5.minutes, OnDuplicate.Replace))
+      assertTrue(
+        replacing.toEither.map(_.onDuplicate) == Right(OnDuplicate.Replace),
+        keeping.toEither.map(_.onDuplicate) == Right(OnDuplicate.KeepFirst),
+        schedule.toEither.map(_.submission.onDuplicate) == Right(OnDuplicate.Replace),
       )
     },
     test("a request with nothing wrong passes") {

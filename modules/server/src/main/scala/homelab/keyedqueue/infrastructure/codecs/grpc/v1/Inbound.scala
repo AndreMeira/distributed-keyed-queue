@@ -5,7 +5,7 @@ import com.google.protobuf.ByteString
 import com.google.protobuf.duration.Duration as ProtoDuration
 import com.google.protobuf.timestamp.Timestamp
 import homelab.common.error.ApplicationError
-import homelab.keyedqueue.domain.model.queue.Message
+import homelab.keyedqueue.domain.model.queue.{ Message, OnDuplicate }
 import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
 import homelab.keyedqueue.domain.request.queue.{ DequeueRequest, EnqueueRequest, HeartbeatRequest, ScheduleRequest, SettleRequest }
 import homelab.keyedqueue.domain.request.lock.*
@@ -111,6 +111,15 @@ object Inbound:
   private given PartialTransformer[Option[ProtoDuration], Duration] = PartialTransformer:
     case None        => succeed(Duration.Zero)
     case Some(proto) => proto.transformIntoPartial[Duration]
+
+  /**
+   * What a message does to a duplicate. Unset reads as `KeepFirst`, which is protobuf's zero; a value this service
+   * does not know is refused rather than guessed.
+   */
+  private given PartialTransformer[v1.OnDuplicate, OnDuplicate] = PartialTransformer:
+    case v1.OnDuplicate.ON_DUPLICATE_KEEP_FIRST => succeed(OnDuplicate.KeepFirst)
+    case v1.OnDuplicate.ON_DUPLICATE_REPLACE    => succeed(OnDuplicate.Replace)
+    case other                                  => fail(s"an on_duplicate this service knows is required, got ${other.value}")
 
   /** A settle that does not say what the consumer decided cannot be acted on. */
   private given PartialTransformer[v1.Outcome, Verdict] = PartialTransformer:

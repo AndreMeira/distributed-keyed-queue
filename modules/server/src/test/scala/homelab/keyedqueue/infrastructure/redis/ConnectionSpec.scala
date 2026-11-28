@@ -3,6 +3,7 @@ package homelab.keyedqueue.infrastructure.redis
 
 import homelab.common.error.ApplicationError
 import homelab.keyedqueue.SpecHelper.Helper
+import homelab.keyedqueue.domain.model.queue.OnDuplicate
 import homelab.keyedqueue.domain.types.{ MessageKey, QueueName }
 import homelab.keyedqueue.infrastructure.redis.keys.KeyLayout
 import homelab.keyedqueue.infrastructure.redis.script.QueueScripts
@@ -93,4 +94,5 @@ object ConnectionSpec extends ZIOSpecDefault:
      * @param queue the queue's name
      * @return the script's input
      */
-    def enqueued(queue: String) = (keys = keys(queue), message = Helper.message(MessageKey("k1"), "body"))
+    def enqueued(queue: String) =
+      (keys = keys(queue), message = Helper.message(MessageKey("k1"), "body"), onDuplicate = OnDuplicate.KeepFirst)
