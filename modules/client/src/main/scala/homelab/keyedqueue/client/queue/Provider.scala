@@ -138,7 +138,7 @@ trait Provider:
    *
    * The id is fresh on every emit, so a repeated signal is a second message and not the same one arriving
    * twice. A consumer sees one announcement per call, and a batch of them says what one of them says. With no id
-   * ever repeated, there is no duplicate to decide about, which is why it takes no [[ProducerConfig]].
+   * ever repeated, there is no duplicate to decide about, which is why it takes no [[Provider.ProducerConfig]].
    *
    * @param name which queue to send to
    * @return the producer
