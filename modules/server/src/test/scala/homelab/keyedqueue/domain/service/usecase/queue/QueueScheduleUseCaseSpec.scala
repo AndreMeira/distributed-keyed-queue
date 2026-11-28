@@ -47,10 +47,10 @@ object QueueScheduleUseCaseSpec extends ZIOSpecDefault:
       for
         fixture <- setUp
         _       <- fixture.timer.run.fork
-        boot    <- fixture.timer.tick.fork
+        boot    <- fixture.timer.await.fork
         _       <- MaintenanceSpecSupport.done(boot, "the boot tick")
         _       <- fixture.schedule(ScheduleRequest("jobs", Helper.requestMessage("k1"), 10.seconds))
-        tick    <- fixture.timer.tick.fork
+        tick    <- fixture.timer.await.fork
         _       <- TestClock.adjust(9.seconds)
         early   <- tick.poll
         _       <- TestClock.adjust(1.second)
@@ -63,7 +63,7 @@ object QueueScheduleUseCaseSpec extends ZIOSpecDefault:
       for
         fixture <- setUp
         _       <- fixture.timer.run.fork
-        boot    <- fixture.timer.tick.fork
+        boot    <- fixture.timer.await.fork
         _       <- MaintenanceSpecSupport.done(boot, "the boot tick")
         release <- Promise.make[Nothing, Unit]
         _       <- fixture.store.holdWritesUntil(release)
@@ -72,7 +72,7 @@ object QueueScheduleUseCaseSpec extends ZIOSpecDefault:
         _       <- TestClock.adjust(500.millis)
         _       <- release.succeed(())
         _       <- MaintenanceSpecSupport.done(call, "the schedule")
-        tick    <- fixture.timer.tick.fork
+        tick    <- fixture.timer.await.fork
         _       <- TestClock.adjust(9500.millis)
         _       <- MaintenanceSpecSupport.done(tick, "the tick at 10 s from the call")
       yield assertCompletes
@@ -83,7 +83,7 @@ object QueueScheduleUseCaseSpec extends ZIOSpecDefault:
       for
         fixture <- setUp
         _       <- fixture.timer.run.fork
-        boot    <- fixture.timer.tick.fork
+        boot    <- fixture.timer.await.fork
         _       <- MaintenanceSpecSupport.done(boot, "the boot tick")
         release <- Promise.make[Nothing, Unit]
         _       <- fixture.store.holdWritesUntil(release)
@@ -92,7 +92,7 @@ object QueueScheduleUseCaseSpec extends ZIOSpecDefault:
         cancel  <- call.interrupt.fork
         _       <- release.succeed(())
         _       <- MaintenanceSpecSupport.done(cancel, "the cancellation")
-        tick    <- fixture.timer.tick.fork
+        tick    <- fixture.timer.await.fork
         _       <- TestClock.adjust(10.seconds)
         _       <- MaintenanceSpecSupport.done(tick, "the tick for the recorded schedule")
       yield assertCompletes

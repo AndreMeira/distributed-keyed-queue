@@ -24,10 +24,10 @@ object SettleUseCaseSpec extends ZIOSpecDefault:
       for
         fixture <- setUp
         _       <- fixture.timer.run.fork
-        boot    <- fixture.timer.tick.fork
+        boot    <- fixture.timer.await.fork
         _       <- MaintenanceSpecSupport.done(boot, "the boot tick")
         _       <- fixture.settle(nack(5.seconds))
-        tick    <- fixture.timer.tick.fork
+        tick    <- fixture.timer.await.fork
         _       <- TestClock.adjust(4.seconds)
         early   <- tick.poll
         _       <- TestClock.adjust(1.second)
@@ -40,7 +40,7 @@ object SettleUseCaseSpec extends ZIOSpecDefault:
       for
         fixture <- setUp
         _       <- fixture.timer.run.fork
-        boot    <- fixture.timer.tick.fork
+        boot    <- fixture.timer.await.fork
         _       <- MaintenanceSpecSupport.done(boot, "the boot tick")
         release <- Promise.make[Nothing, Unit]
         _       <- fixture.store.holdWritesUntil(release)
@@ -49,7 +49,7 @@ object SettleUseCaseSpec extends ZIOSpecDefault:
         _       <- TestClock.adjust(500.millis)
         _       <- release.succeed(())
         _       <- MaintenanceSpecSupport.done(call, "the settle")
-        tick    <- fixture.timer.tick.fork
+        tick    <- fixture.timer.await.fork
         _       <- TestClock.adjust(4500.millis)
         _       <- MaintenanceSpecSupport.done(tick, "the tick at 5 s from the call")
       yield assertCompletes
@@ -60,7 +60,7 @@ object SettleUseCaseSpec extends ZIOSpecDefault:
       for
         fixture <- setUp
         _       <- fixture.timer.run.fork
-        boot    <- fixture.timer.tick.fork
+        boot    <- fixture.timer.await.fork
         _       <- MaintenanceSpecSupport.done(boot, "the boot tick")
         release <- Promise.make[Nothing, Unit]
         _       <- fixture.store.holdWritesUntil(release)
@@ -69,7 +69,7 @@ object SettleUseCaseSpec extends ZIOSpecDefault:
         cancel  <- call.interrupt.fork
         _       <- release.succeed(())
         _       <- MaintenanceSpecSupport.done(cancel, "the cancellation")
-        tick    <- fixture.timer.tick.fork
+        tick    <- fixture.timer.await.fork
         _       <- TestClock.adjust(5.seconds)
         _       <- MaintenanceSpecSupport.done(tick, "the tick for the recorded backoff")
       yield assertCompletes
@@ -78,10 +78,10 @@ object SettleUseCaseSpec extends ZIOSpecDefault:
       for
         fixture <- setUp
         _       <- fixture.timer.run.fork
-        boot    <- fixture.timer.tick.fork
+        boot    <- fixture.timer.await.fork
         _       <- MaintenanceSpecSupport.done(boot, "the boot tick")
         _       <- fixture.settle(nack(Duration.Zero))
-        tick    <- fixture.timer.tick.fork
+        tick    <- fixture.timer.await.fork
         _       <- TestClock.adjust(1.minute)
         none    <- tick.poll
         _       <- tick.interrupt

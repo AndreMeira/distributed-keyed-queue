@@ -32,14 +32,16 @@ final class ScheduleMover(monitor: Monitor, store: QueueStore, timer: DueTimer, 
    *
    * @return never completes
    */
-  def run: UIO[Nothing] = pass.forever
+  def run: UIO[Nothing] =
+    pass.forever
 
   /**
    * Wait for a tick, then move.
    *
    * @return noop, once the move and the request for the next tick are made
    */
-  private def pass: UIO[Unit] = timer.tick *> move
+  private def pass: UIO[Unit] =
+    timer.await *> move
 
   /**
    * One call to the store, and what follows from its answer.
@@ -48,7 +50,11 @@ final class ScheduleMover(monitor: Monitor, store: QueueStore, timer: DueTimer, 
    *         briefly unavailable is not a reason to stop delivering for ever (the next backstop retries)
    */
   private def move: UIO[Unit] =
-    monitor.measure("ScheduleMover.move")(store.moveDue(config.limit)).flatMap(moved).ignore
+    monitor
+      .measure("ScheduleMover.move"):
+        store.moveDue(config.limit)
+      .flatMap(moved)
+      .ignore
 
   /**
    * Either move again at once or ask the timer for the next due time.
