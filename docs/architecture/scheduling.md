@@ -26,8 +26,8 @@ what was weighed and dropped, is in [`../research/message-scheduling.md`](../res
   mode, answered `scheduled = true` with its own delay. That is how a schedule is moved. There is no cancel.
 - **An id is compared with the key's queued messages only when the message is moved**, with the mode it was
   scheduled with: by default an id still queued for the key means the scheduled copy is the same message, and is
-  discarded (D5); under `REPLACE` its content replaces the queued copy's in place (D6), and identical bytes are
-  discarded.
+  discarded (D5); under `REPLACE` its content replaces the queued copy's in place (D6), and identical content (`sent_at`
+  aside) is discarded.
 - **A moved message takes its place in its key's line then**, behind whatever was sent for the key in between.
   Messages of one key due in the same millisecond join in message-id order.
 
@@ -55,7 +55,7 @@ builds it from the queue, key and id it receives, and `move.lua` splits it.
   and apply enqueue's rules to its key, with the mode it was scheduled with: a new id is `HSET` in the key's
   `payloads`, `RPUSH`ed to its `msgs`, and the key `ZADD`ed to `ready` with the queue's own `seq` when it is
   accounted for nowhere else (`ready`, `claimed`, `delayed`); an id already there is discarded by default, and
-  under `REPLACE` gets the new content in place (counted as moved) unless the bytes are the same. Then append **one wake per queue** in which a key became claimable, not one per message,
+  under `REPLACE` gets the new content in place (counted as moved) unless the content (`sent_at` aside) is the same. Then append **one wake per queue** in which a key became claimable, not one per message,
   so a burst of due messages cannot trim unread entries from the stream. Answer
   `{moved, discarded, full, millis until the next entry, or -1}`.
 

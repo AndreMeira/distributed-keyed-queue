@@ -62,8 +62,9 @@ naming queue and key, so the backoff mover can release them per partition (`sche
 place and member form is what a bump is for; a store written under `v3` is refused, and the ceremony below applies.
 
 **`v5` since 2026-11-28:** delivery counts moved from one `attempts` hash per queue to one per key, since an id is
-unique only within its key, and a scheduled payload now starts with one byte saying whether it keeps or replaces a
-duplicate (D6). A store written under `v4` is refused. The new `replaced:<key>` set, which only exists while a claim
+unique only within its key; a stored message became `<byte length of content>:<content><stamp>`, so a replace can
+compare content without `sent_at`; and a scheduled payload now starts with one byte saying whether it keeps or
+replaces a duplicate (D6). A store written under `v4` is refused. The new `replaced:<key>` set, which only exists while a claim
 holds a replaced id, would alone not have needed a bump.
 
 **The locks are partitioned the same way, and share the partition** — `{p:<partition>}:v5:l:…`. A lock's

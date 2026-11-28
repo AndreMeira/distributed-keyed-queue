@@ -16,7 +16,7 @@
 -- whatever was sent for the key in between. An id still in the key's backlog is handled with the mode it was
 -- scheduled with, exactly as in `enqueue.lua`: under 'k' the scheduled copy is the same message and is discarded
 -- (D5); under 'r' its content replaces the queued one's in place, its delivery count restarts, a copy in flight is
--- marked so its consumer's settle cannot delete the replacement, and identical bytes are discarded (D6). A key is
+-- marked so its consumer's settle cannot delete the replacement, and identical content (`sent_at` aside) is discarded (D6). A key is
 -- made claimable only when it is accounted for nowhere else (`ready`, `claimed`, `delayed`), exactly as in
 -- `enqueue.lua`, and scored by its queue's own sequence.
 --
@@ -29,6 +29,13 @@
 -- one slot.
 local scheduled, payloads, wake, delayed = KEYS[1], KEYS[2], KEYS[3], KEYS[4]
 local limit, queues = tonumber(ARGV[1]), ARGV[2]
+
+-- The content of a message as stored: `<byte length of content>:<content><stamp>`, where the stamp is its `sent_at`
+-- (StoredMessage). What two messages are compared by, since `sent_at` is stamped per call.
+local function contentOf(stored)
+  local colon = string.find(stored, ':', 1, true)
+  return string.sub(stored, colon + 1, colon + tonumber(string.sub(stored, 1, colon - 1)))
+end
 
 local now = redis.call('TIME')
 now = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
@@ -61,7 +68,7 @@ for _, member in ipairs(due) do
     local prefix = queues .. queue
     local existing = redis.call('HGET', prefix .. ':payloads:' .. key, id)
     if existing then
-      if mode == 'r' and existing ~= payload then
+      if mode == 'r' and contentOf(existing) ~= contentOf(payload) then
         redis.call('HSET', prefix .. ':payloads:' .. key, id, payload)
         redis.call('HDEL', prefix .. ':attempts:' .. key, id)
         if redis.call('SISMEMBER', prefix .. ':owned:' .. key, id) == 1 then

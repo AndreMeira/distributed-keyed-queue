@@ -114,7 +114,8 @@ against a producer retry, not a permanent deduplication log. It is the default (
   nothing about the message and asks for no backoff: it is about the old content. The claim still ends only once
   its consumer has settled everything it took, so nobody else works the key meanwhile (E1), and the next claim
   gets the replacement;
-- **identical bytes change nothing**, so a retry of the same content is still delivered once;
+- **identical content changes nothing**, `sent_at` aside (a client stamps it on every call), so a retry of the same
+  content is still delivered once;
 - **"latest" means the last to arrive**, not the newest version: a late retry of an older content overwrites a
   newer one. dkq does not read versions.
 

@@ -33,7 +33,23 @@ object ReplaceSpec extends ZIOSpecDefault:
           next  <- a.dequeue(name, 5.seconds, 1)
           _     <- settle(a, next)
         yield assertTrue(delivered(first) == Chunk("v1" -> 1), delivered(next) == Chunk("v2" -> 1))
-      }
+      },
+      test("a replace of unchanged content while it is in flight is not delivered again, though each call has its own sent_at") {
+        // QueueClient stamps every call with the moment it was sent, so the two calls' bytes differ: only the content
+        // is compared.
+        for
+          dkq   <- ZIO.service[Deployment]
+          name   = dkq.queue("replace-retry")
+          a     <- client(dkq.a)
+          b     <- client(dkq.b)
+          _     <- a.enqueue(name, message("m1", "v1"))
+          first <- b.dequeue(name, 5.seconds, 1)
+          _     <- ZIO.sleep(5.millis) // a different millisecond, so a different sent_at
+          _     <- a.enqueue(name, message("m1", "v1"), OnDuplicate.Replace)
+          _     <- settle(b, first)
+          next  <- a.dequeue(name, 1.second, 1)
+        yield assertTrue(delivered(first) == Chunk("v1" -> 1), next == Dequeued.Idle)
+      },
     ).provideShared(Deployment.layer, Scope.default)
       @@ TestAspect.withLiveClock
       @@ TestAspect.sequential

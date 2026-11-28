@@ -15,7 +15,7 @@ enum OnDuplicate:
   /**
    * This message's content replaces the one already there, which keeps its place in line, and its delivery count
    * starts again. A copy in flight stays with its consumer, whose settle of that id is then a no-op on the message:
-   * the replacement is delivered by the next claim. Identical bytes change nothing. A scheduled copy is replaced
+   * the replacement is delivered by the next claim. Identical content, `sent_at` aside, changes nothing. A scheduled copy is replaced
    * too, due time included.
    */
   case Replace

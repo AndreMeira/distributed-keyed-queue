@@ -48,8 +48,9 @@ object Codecs {
     )
 
   /**
-   * The structures an append or a replace touches, then the key to append under, the message as it will be
-   * stored, and what it does to a message with the same id.
+   * The structures an append or a replace touches, then the key to append under, the message's content and stamp
+   * (the script stores them in the form [[StoredMessage]] describes, and compares content alone), and what it does
+   * to a message with the same id.
    */
   given enqueueInput: LuaScript.Input.Encoder[EnqueueScript.Input] = enqueue =>
     LuaScript.Input(
@@ -68,7 +69,8 @@ object Codecs {
       args = Array(
         Encoder.utf8(enqueue.message.key),
         Encoder.utf8(enqueue.message.messageId),
-        StoredMessage.toBytes(enqueue.message).toArray,
+        StoredMessage.content(enqueue.message).toArray,
+        StoredMessage.stamp(enqueue.message).toArray,
         Encoder.utf8(enqueue.keys.queue),
         mode(enqueue.onDuplicate),
       ),
@@ -129,7 +131,8 @@ object Codecs {
   }
 
   /**
-   * Where a schedule waits, then the message's queue, key and id, the message as stored, and the delay.
+   * Where a schedule waits, then the message's queue, key and id, its content and stamp, the delay, and what it does
+   * to a message with the same id.
    *
    * The member is not sent: the script builds it from the queue, key and id, so only Lua writes or reads one.
    */
@@ -141,7 +144,8 @@ object Codecs {
         Encoder.utf8(submission.queue),
         Encoder.utf8(submission.message.key),
         Encoder.utf8(submission.message.messageId),
-        StoredMessage.toBytes(submission.message).toArray,
+        StoredMessage.content(submission.message).toArray,
+        StoredMessage.stamp(submission.message).toArray,
         Encoder.millisRoundedUp(schedule.scheduled.delay),
         mode(submission.onDuplicate),
       ),

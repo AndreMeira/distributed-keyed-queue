@@ -5,9 +5,10 @@
 -- ARGV[1] queue
 -- ARGV[2] key
 -- ARGV[3] id         the message's id
--- ARGV[4] payload    the message as stored
--- ARGV[5] delay      millis from now
--- ARGV[6] mode       'keep' to keep a message already scheduled under this member, 'replace' to replace it
+-- ARGV[4] content    the message without its `sent_at`
+-- ARGV[5] stamp      the message's `sent_at` on its own
+-- ARGV[6] delay      millis from now
+-- ARGV[7] mode       'keep' to keep a message already scheduled under this member, 'replace' to replace it
 -- returns            {1, delay} when recorded, {0, remaining millis of the existing schedule} when ignored
 --
 -- '''The member is the message's identity.''' It names the queue, the key and the id, each length-prefixed so
@@ -25,7 +26,11 @@
 -- Both are rounded up to the millisecond — the delay by the caller, the clock here — so a message never falls due
 -- before its true due time (S1); a move compares with the clock floored, which can only make it later.
 local scheduled, payloads = KEYS[1], KEYS[2]
-local queue, key, id, payload, delay, mode = ARGV[1], ARGV[2], ARGV[3], ARGV[4], tonumber(ARGV[5]), ARGV[6]
+local queue, key, id, content, stamp, delay, mode = ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], tonumber(ARGV[6]), ARGV[7]
+
+-- The message as an enqueue would store it (`<byte length of content>:<content><stamp>`, see enqueue.lua), so that
+-- move.lua can compare its content with a queued copy's.
+local payload = #content .. ':' .. content .. stamp
 
 local now = redis.call('TIME')
 now = tonumber(now[1]) * 1000 + math.ceil(tonumber(now[2]) / 1000)

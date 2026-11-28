@@ -37,7 +37,7 @@ another queue's key; a key may hold anything:
 | `{W}:delayed` | zset | `<len(queue)>:<queue><key>` → when that key may be worked again, unix millis: the partition's held-back keys | complete, backoff |
 | `{W}:wake` | **stream** | one entry per key made claimable: `kind` `q`, `name` (the queue) and `key`; a move or a backoff release appends one per queue, without `key`. Shared with the lock, whose entries are `kind` `l` | produce, complete, watchdog, move, backoff; the lock's release and trim |
 | `{Q}:msgs:<key>` | list | that key's message ids, producer order | produce, complete, move |
-| `{Q}:payloads:<key>` | hash | message id → the message | produce, complete, move |
+| `{Q}:payloads:<key>` | hash | message id → the message, as `<byte length of content>:<content><stamp>` (below) | produce, complete, move |
 | `{Q}:attempts:<key>` | hash | **message id** → delivery count, per key | consume, complete, produce and move (a replace) |
 | `{Q}:owned:<key>` | set | ids the live claim holds and has not settled | consume, complete, watchdog |
 | `{Q}:replaced:<key>` | set | ids the live claim holds whose content was replaced since it took them (D6); exists only while such a claim lives | produce and move (a replace), complete, consume, watchdog |
@@ -92,6 +92,12 @@ key (D5), so the hash is per key. It was one per queue until `v5`, which let two
 other's deliveries. A nacked message keeps its count and climbs on redelivery, which is what makes a poison message
 visible; a replace deletes it, since the new content is a new message to its consumer (D4).
 
+**A message is stored as `<byte length of content>:<content><stamp>`.** `content` is the protobuf message without
+its `sent_at`, and `stamp` a message holding only the `sent_at` (`StoredMessage`). A replace compares content alone:
+a client stamps every call with its own `sent_at`, so a retry of unchanged content would otherwise never compare
+equal, and would be delivered twice. Lua cannot read protobuf, hence the length; reading back parses `content` and
+`stamp` together, since protobuf merges concatenated encodings.
+
 **`replaced` is a set of the ids whose content changed under a live claim.** A replace (D6) writes the new content
 into `payloads` in place, which a copy in flight cannot see: its consumer already has the old one. Without a mark,
 that consumer's ack would `LREM` and `HDEL` the id and delete the replacement with it. With one, `settle.lua` sees the
@@ -132,7 +138,7 @@ trimmed past.
 `ready`, `claimed` or `delayed`, `ZADD ready <INCR seq> key`. An id already there is left alone by default, which
 is what makes a repeated enqueue idempotent: the same id twice for one key is one message, for as long as it is
 queued or in flight (D5). Under `REPLACE` it gets the new content (`HSET`), its count is deleted, and, if the live
-claim owns it, it is marked in `replaced` (D6); nothing moves, and identical bytes change nothing. The three membership
+claim owns it, it is marked in `replaced` (D6); nothing moves, and identical content (`sent_at` aside) changes nothing. The three membership
 checks are what stop a key being queued while it is being worked — a key in `ready` twice is two consumers
 on one key, which is the one thing this design forbids.
 

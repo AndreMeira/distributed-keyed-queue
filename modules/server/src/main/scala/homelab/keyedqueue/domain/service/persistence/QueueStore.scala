@@ -29,7 +29,7 @@ trait QueueStore:
    * whose id is already in the key's backlog, queued or in flight, is the submission's `onDuplicate` to settle:
    * `KeepFirst` drops this one (D5); `Replace` puts its content in the other's place, restarts its delivery count,
    * and leaves a copy in flight to its consumer, whose settle of that id then changes nothing but the claim (D6).
-   * Identical bytes change nothing either way.
+   * Identical content, `sent_at` aside, changes nothing either way.
    *
    * @param submission where the message goes, and the message
    * @return the key's queue depth after the append; aborts with an `AdapterError` if the store fails

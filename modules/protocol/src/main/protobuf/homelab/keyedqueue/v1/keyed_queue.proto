@@ -122,7 +122,7 @@ enum OnDuplicate {
   // The message already there wins; this one is accepted and dropped (D5). What makes a producer's retry harmless.
   ON_DUPLICATE_KEEP_FIRST = 0;
   // This message's content replaces the one already there, which keeps its place in line; its delivery count
-  // starts again, and identical bytes change nothing. A copy in flight stays with its consumer, whose settle of that
+  // starts again, and identical content (`sent_at` aside) changes nothing. A copy in flight stays with its consumer, whose settle of that
   // id is then a no-op on the message: the replacement is delivered by the next claim (D6).
   ON_DUPLICATE_REPLACE    = 1;
 }

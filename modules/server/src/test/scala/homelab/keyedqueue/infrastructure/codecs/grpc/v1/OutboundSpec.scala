@@ -3,6 +3,7 @@ package homelab.keyedqueue.infrastructure.codecs.grpc.v1
 
 import homelab.keyedqueue.SpecHelper.Helper
 import homelab.keyedqueue.domain.response.queue.{ DequeueResponse, HeartbeatResponse }
+import homelab.keyedqueue.domain.types.MessageKey
 import homelab.keyedqueue.infrastructure.codecs.grpc.v1.Outbound.toProto
 import zio.*
 import zio.test.*
@@ -27,6 +28,12 @@ object OutboundSpec extends ZIOSpecDefault:
         proto.leaseTtl.map(_.seconds).contains(30L),
         proto.leaseExpiresAt.isDefined,
       )
+    },
+    test("a message keeps when it was sent") {
+      // The derivation this replaced wrote an empty Timestamp, so every stored and delivered message read as sent at
+      // the epoch.
+      val sent = Helper.message(MessageKey("k1"), "m1").copy(sentAt = Some(Instant.ofEpochSecond(1_700_000_000L, 5_000)))
+      assertTrue(Outbound.toProto(sent).sentAt.map(stamp => (stamp.seconds, stamp.nanos)).contains((1_700_000_000L, 5_000)))
     },
     test("a heartbeat states the span its renewal runs for") {
       val proto = HeartbeatResponse(Chunk.empty, Instant.EPOCH, 30.seconds).toProto

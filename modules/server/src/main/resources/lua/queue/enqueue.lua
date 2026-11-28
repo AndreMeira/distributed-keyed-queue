@@ -13,9 +13,10 @@
 -- KEYS[10] replaced  set   the ids the live claim owns whose content was replaced since it took them
 -- ARGV[1] key
 -- ARGV[2] id         the message's id, unique among this key's queued messages
--- ARGV[3] payload
--- ARGV[4] queue      named in the wake entry, because the stream is shared by the whole partition
--- ARGV[5] mode       'keep' to keep a message already queued under this id, 'replace' to replace its content
+-- ARGV[3] content    the message without its `sent_at`, what a replace compares
+-- ARGV[4] stamp      the message's `sent_at` on its own, kept for delivery
+-- ARGV[5] queue      named in the wake entry, because the stream is shared by the whole partition
+-- ARGV[6] mode       'keep' to keep a message already queued under this id, 'replace' to replace its content
 -- returns            the key's queue depth after the append
 --
 -- '''A key must be accounted for exactly once.''' It is accounted for when it is in `ready`, or held by a
@@ -31,7 +32,17 @@
 -- three — without Redis having to read inside a payload it cannot parse.
 local ready, claimed, delayed, msgs, payloads, wake, sequence, owned, attempts, replaced =
   KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7], KEYS[8], KEYS[9], KEYS[10]
-local key, id, payload, queue, mode = ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5]
+local key, id, content, stamp, queue, mode = ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6]
+
+-- The content of a message as stored: `<byte length of content>:<content><stamp>`, where the stamp is its `sent_at`
+-- (StoredMessage). What two messages are compared by, since `sent_at` is stamped per call.
+local function contentOf(stored)
+  local colon = string.find(stored, ':', 1, true)
+  return string.sub(stored, colon + 1, colon + tonumber(string.sub(stored, 1, colon - 1)))
+end
+
+-- The message as stored, so that contentOf can read it back.
+local payload = #content .. ':' .. content .. stamp
 
 -- `delayed` is shared by every queue of the partition, so a key is named in it with its queue, length-prefixed
 -- so no character of a queue name can pass for a separator (see backoff.lua).
@@ -53,10 +64,11 @@ local existing = redis.call('HGET', payloads, id)
 -- to its consumer it is a new message. Nothing moves, so the key is accounted for where it already was. A copy in
 -- flight is left with its consumer, which already has it; marking the id is what makes that consumer's settle a
 -- no-op on the message (settle.lua), so the acknowledgement of the old content cannot delete the new one, and the
--- claim still ends only once its consumer has settled everything it took. Identical bytes change nothing, so a
--- retry of the same content does not cause a second delivery.
+-- claim still ends only once its consumer has settled everything it took. Identical content changes nothing, so a
+-- retry of the same content does not cause a second delivery: what is compared is the content, without the
+-- `sent_at` a client stamps on every call.
 if existing then
-  if mode == 'replace' and existing ~= payload then
+  if mode == 'replace' and contentOf(existing) ~= content then
     redis.call('HSET', payloads, id, payload)
     redis.call('HDEL', attempts, id)
     if redis.call('SISMEMBER', owned, id) == 1 then

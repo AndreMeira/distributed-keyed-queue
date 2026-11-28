@@ -11,12 +11,13 @@ import zio.*
 import zio.test.*
 
 import java.nio.charset.StandardCharsets
+import java.time.Instant
 
 
 /**
  * A message that replaces one with the same id (D6), against a real substrate: it takes the other's place with its
  * own content and a fresh delivery count; a copy in flight stays with its consumer, whose settle of that id is then a
- * no-op on the message; identical bytes change nothing. Keeping the first (D5) is `RedisQueueStoreSpec`'s.
+ * no-op on the message; identical content, `sent_at` aside, changes nothing. Keeping the first (D5) is `RedisQueueStoreSpec`'s.
  *
  * Also the delivery count per key, which this change fixed: two keys sharing an id used to share one count.
  */
@@ -101,7 +102,7 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           next    <- claimed(store, queue, 2)
         yield assertTrue(blocked.isEmpty, contents(next) == Chunk("v2"))
       },
-      test("a replace with identical bytes changes nothing, so a retry while in flight is not delivered twice") {
+      test("a replace with identical content changes nothing, so a retry while in flight is not delivered twice") {
         for
           store <- ZIO.service[QueueStore]
           queue  = QueueName("replace-identical")
@@ -111,6 +112,27 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           _     <- store.settle(settlement(first, "m1", Verdict.Done))
           next  <- store.attemptClaim(queue, 1)
         yield assertTrue(next.isEmpty)
+      },
+      test("a replace with the same content sent later changes nothing: sent_at is not content") {
+        // A client stamps every call with its own sent_at, so a retry of unchanged content never has the same bytes.
+        for
+          store <- ZIO.service[QueueStore]
+          queue  = QueueName("replace-identical-later")
+          _     <- store.enqueue(Submission(queue, sent("m1", "v1", earlier), OnDuplicate.KeepFirst))
+          first <- claimed(store, queue, 1)
+          _     <- store.enqueue(Submission(queue, sent("m1", "v1", later), OnDuplicate.Replace))
+          _     <- store.settle(settlement(first, "m1", Verdict.Done))
+          next  <- store.attemptClaim(queue, 1)
+        yield assertTrue(next.isEmpty)
+      },
+      test("a replacement is delivered with its own sent_at") {
+        for
+          store <- ZIO.service[QueueStore]
+          queue  = QueueName("replace-sent-at")
+          _     <- store.enqueue(Submission(queue, sent("m1", "v1", earlier), OnDuplicate.KeepFirst))
+          _     <- store.enqueue(Submission(queue, sent("m1", "v2", later), OnDuplicate.Replace))
+          next  <- claimed(store, queue, 1)
+        yield assertTrue(contents(next) == Chunk("v2"), next.messages.head.message.sentAt.contains(later))
       },
       test("keeping the first while a copy is in flight still drops the newcomer") {
         for
@@ -175,6 +197,16 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           next  <- claimed(store, queue, 1)
         yield assertTrue(contents(next) == Chunk("v2"))
       },
+      test("a replacing scheduled message with the queued copy's content, sent later, is discarded when it falls due") {
+        for
+          store <- ZIO.service[QueueStore]
+          queue  = QueueName("replace-due-identical-later")
+          _     <- store.enqueue(Submission(queue, sent("m1", "v1", earlier), OnDuplicate.KeepFirst))
+          _     <- store.schedule(ScheduledSubmission(Submission(queue, sent("m1", "v1", later), OnDuplicate.Replace), 100.millis))
+          _     <- ZIO.sleep(200.millis)
+          moved <- store.moveDue(100)
+        yield assertTrue(moved.moved == 0, moved.discarded == 1)
+      },
       test("a replacing scheduled message with the queued copy's bytes is discarded when it falls due") {
         for
           store <- ZIO.service[QueueStore]
@@ -193,6 +225,12 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
     /** The lease these tests run with, short enough that a test waiting for one to lapse stays quick. */
     val leaseTtl: Duration = 1.second
 
+    /** When the first of two sends of one content left its producer. */
+    val earlier: Instant = Instant.ofEpochSecond(1_700_000_000L)
+
+    /** When the second left, a second after the first. */
+    val later: Instant = Instant.ofEpochSecond(1_700_000_001L)
+
     /** The key every test uses, unless it is about keys. */
     val key: String = "k1"
 
@@ -206,6 +244,17 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
      */
     def message(key: String, id: String, content: String): Message =
       Message(MessageKey(key), MessageId(id), "test.Text", "application/json", None, Chunk.fromArray(content.getBytes(StandardCharsets.UTF_8)))
+
+    /**
+     * A message for [[key]] stamped with when its producer sent it, as a client stamps every call.
+     *
+     * @param id its id
+     * @param content what it carries
+     * @param at when it was sent
+     * @return the message
+     */
+    def sent(id: String, content: String, at: Instant): Message =
+      message(key, id, content).copy(sentAt = Some(at))
 
     /**
      * A message for [[key]] that keeps a message already there under its id.
