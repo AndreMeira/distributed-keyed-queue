@@ -1,23 +1,12 @@
 package homelab.keyedqueue.client.queue.managed
 
 
-import homelab.keyedqueue.client.queue.{ Provider, QueueClient }
 import homelab.keyedqueue.client.ServiceError
+import homelab.keyedqueue.client.queue.model.{ Claim, Message, MessageId, MessageKey, OnDuplicate, Receipt, Verdict }
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.client.queue.{ MessageDecoder, MessageEncoder }
-import homelab.keyedqueue.client.queue.model.{
-  Claim,
-  Dequeued,
-  Enqueued,
-  Message,
-  MessageId,
-  MessageKey,
-  OnDuplicate,
-  Receipt,
-  Renewed,
-  Scheduled,
-  Settled,
-  Verdict,
-}
+import homelab.keyedqueue.client.queue.{ Provider, QueueClient }
 import zio.*
 import zio.schema.{ DeriveSchema, Schema }
 import zio.test.*
@@ -57,7 +46,7 @@ object ManagedConsumerSpec extends ZIOSpecDefault:
     },
     test("nothing ready means the logic never runs and nothing is settled") {
       for
-        client   <- fake(Dequeued.Idle)
+        client   <- fake(DequeueResponse.Idle)
         consumer <- consumerOver(client)
         ran      <- Ref.make(false)
         _        <- consumer.consume(_ => ran.set(true))
@@ -152,39 +141,35 @@ object ManagedConsumerSpec extends ZIOSpecDefault:
     def message(attempt: Int = 1, payload: Chunk[Byte] = encoder.encode(order)): Message.Incoming =
       Message.Incoming(MessageKey("k1"), MessageId("m1"), "order.v1", encoder.encoding, payload, Instant.EPOCH, attempt)
 
-    def claim(of: Message.Incoming): Dequeued =
-      Dequeued.Claimed(Claim(Receipt("r1"), NonEmptyChunk(of), Instant.EPOCH, lease, backlogDepth = 0))
+    def claim(of: Message.Incoming): DequeueResponse =
+      DequeueResponse.Claimed(Claim(Receipt("r1"), NonEmptyChunk(of), Instant.EPOCH, lease, backlogDepth = 0))
 
     /** A client that hands out scripted answers and records what it was told. */
     final class Fake(
-      answers: Ref[Chunk[Dequeued]],
+      answers: Ref[Chunk[DequeueResponse]],
       val settled: Ref[Chunk[Verdict]],
       val beats: Queue[Chunk[Receipt]],
     ) extends QueueClient:
 
-      override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration, onDuplicate: OnDuplicate): IO[ServiceError, Scheduled] =
-        ZIO.succeed(Scheduled.Recorded(deliverAfter))
+      override def schedule(request: ScheduleRequest): IO[ServiceError, ScheduleResponse] =
+        ZIO.succeed(ScheduleResponse.Recorded(request.deliverAfter))
 
-      override def enqueue(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate): IO[ServiceError, Enqueued] =
-        ZIO.succeed(Enqueued(0L))
+      override def enqueue(request: EnqueueRequest): IO[ServiceError, EnqueueResponse] =
+        ZIO.succeed(EnqueueResponse(0L))
 
-      override def dequeue(queue: String, maxWait: Duration, maxBatch: Int): IO[ServiceError, Dequeued] =
+      override def dequeue(request: DequeueRequest): IO[ServiceError, DequeueResponse] =
         answers.modify {
           case answer +: rest => (answer, rest)
-          case _              => (Dequeued.Idle, Chunk.empty)
+          case _              => (DequeueResponse.Idle, Chunk.empty)
         }
 
-      override def settle(
-        receipt: Receipt,
-        verdicts: Chunk[Verdict],
-        retryAfter: Duration,
-      ): IO[ServiceError, Settled] =
-        settled.update(_ ++ verdicts).as(Settled.Applied)
+      override def settle(request: SettleRequest): IO[ServiceError, SettleResponse] =
+        settled.update(_ ++ request.verdicts).as(SettleResponse.Applied)
 
-      override def heartbeat(receipts: Chunk[Receipt]): IO[ServiceError, Renewed] =
-        beats.offer(receipts).as(Renewed(Chunk.empty, Instant.EPOCH, lease))
+      override def heartbeat(request: HeartbeatRequest): IO[ServiceError, HeartbeatResponse] =
+        beats.offer(request.receipts).as(HeartbeatResponse(Chunk.empty, Instant.EPOCH, lease))
 
-    def fake(scripted: Dequeued*) =
+    def fake(scripted: DequeueResponse*) =
       for
         answers <- Ref.make(Chunk.fromIterable(scripted))
         settled <- Ref.make(Chunk.empty[Verdict])

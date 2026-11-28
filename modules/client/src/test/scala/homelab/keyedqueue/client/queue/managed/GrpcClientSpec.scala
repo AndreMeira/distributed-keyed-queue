@@ -4,9 +4,11 @@ package homelab.keyedqueue.client.queue.managed
 import com.google.protobuf.ByteString
 import com.google.protobuf.duration.Duration as ProtoDuration
 import com.google.protobuf.timestamp.Timestamp
-import homelab.keyedqueue.client.queue.QueueClient
 import homelab.keyedqueue.client.ServiceError
-import homelab.keyedqueue.client.queue.model.{ Dequeued, Enqueued, Message, MessageId, MessageKey, Receipt, Scheduled, Settled, Verdict }
+import homelab.keyedqueue.client.queue.QueueClient
+import homelab.keyedqueue.client.queue.model.{ Message, MessageId, MessageKey, Receipt, Verdict }
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.v1
 import homelab.keyedqueue.v1.ZioKeyedQueueService.KeyedQueue
 import io.grpc.inprocess.{ InProcessChannelBuilder, InProcessServerBuilder }
@@ -32,11 +34,11 @@ object GrpcClientSpec extends ZIOSpecDefault:
         seen   <- Ref.make(Chunk.empty[Any])
         client <- served(Recording(seen))
         message = Message.Outgoing(MessageKey("k1"), MessageId("m1"), "order.v2", "application/json", Chunk(9.toByte))
-        answer <- client.enqueue("orders", message)
+        answer <- client.enqueue(EnqueueRequest("orders", message))
         sent   <- seen.get
         request = sent.collectFirst { case request: v1.EnqueueRequest => request }
       yield assertTrue(
-        answer == Enqueued(7L),
+        answer == EnqueueResponse(7L),
         request.map(_.queue).contains("orders"),
         request.flatMap(_.message).map(_.messageId).contains("m1"),
         request.flatMap(_.message).map(_.encoding).contains("application/json"),
@@ -49,11 +51,11 @@ object GrpcClientSpec extends ZIOSpecDefault:
         seen   <- Ref.make(Chunk.empty[Any])
         client <- served(Recording(seen))
         message = Message.Outgoing(MessageKey("k1"), MessageId("m1"), "order.v2", "application/json", Chunk(9.toByte))
-        answer <- client.schedule("orders", message, 5.seconds)
+        answer <- client.schedule(ScheduleRequest("orders", message, 5.seconds))
         sent   <- seen.get
         request = sent.collectFirst { case request: v1.ScheduleRequest => request }
       yield assertTrue(
-        answer == Scheduled.Recorded(5.seconds),
+        answer == ScheduleResponse.Recorded(5.seconds),
         request.map(_.queue).contains("orders"),
         request.flatMap(_.message).map(_.messageId).contains("m1"),
         request.flatMap(_.message).flatMap(_.sentAt).isDefined,
@@ -64,14 +66,14 @@ object GrpcClientSpec extends ZIOSpecDefault:
       for
         seen   <- Ref.make(Chunk.empty[Any])
         client <- served(Recording(seen))
-        answer <- client.dequeue("orders", maxWait = 5.seconds, maxBatch = 4)
+        answer <- client.dequeue(DequeueRequest("orders", maxWait = 5.seconds, maxBatch = 4))
         sent   <- seen.get
         request = sent.collectFirst { case request: v1.DequeueRequest => request }
       yield assertTrue(
         request.map(_.queue).contains("orders"),
         request.flatMap(_.maxWait).map(_.seconds).contains(5L),
         request.map(_.maxBatch).contains(4),
-        answer != Dequeued.Idle,
+        answer != DequeueResponse.Idle,
       )
     },
     test("a settle carries the receipt, the delay and every outcome") {
@@ -82,11 +84,11 @@ object GrpcClientSpec extends ZIOSpecDefault:
                      Verdict(MessageId("m1"), Verdict.Outcome.Done),
                      Verdict(MessageId("m2"), Verdict.Outcome.Failed),
                    )
-        answer  <- client.settle(Receipt("receipt"), verdicts, retryAfter = 2.seconds)
+        answer  <- client.settle(SettleRequest(Receipt("receipt"), verdicts, retryAfter = 2.seconds))
         sent    <- seen.get
         request  = sent.collectFirst { case request: v1.SettleRequest => request }
       yield assertTrue(
-        answer == Settled.Applied,
+        answer == SettleResponse.Applied,
         request.map(_.receipt).contains("receipt"),
         request.flatMap(_.retryAfter).map(_.seconds).contains(2L),
         request.map(_.outcomes.map(_.messageId).toList).contains(List("m1", "m2")),
@@ -99,7 +101,7 @@ object GrpcClientSpec extends ZIOSpecDefault:
       for
         seen   <- Ref.make(Chunk.empty[Any])
         client <- served(Recording(seen))
-        answer <- client.heartbeat(Chunk(Receipt("one"), Receipt("two")))
+        answer <- client.heartbeat(HeartbeatRequest(Chunk(Receipt("one"), Receipt("two"))))
         sent   <- seen.get
         request = sent.collectFirst { case request: v1.HeartbeatRequest => request }
       yield assertTrue(
@@ -113,16 +115,16 @@ object GrpcClientSpec extends ZIOSpecDefault:
       // one nothing can stop. The transport gives up instead, and the failure reads like any other.
       for
         hung    <- served(Hanging(), patience = 300.millis)
-        outcome <- hung.settle(Receipt("r1"), Chunk.empty, Duration.Zero).either
+        outcome <- hung.settle(SettleRequest(Receipt("r1"), Chunk.empty, Duration.Zero)).either
       yield assertTrue(outcome.isLeft)
     } @@ TestAspect.withLiveClock @@ TestAspect.timeout(20.seconds),
     test("a refusal arrives as the error it amounts to, not as a status") {
       for
         refused  <- served(Refusing(Status.INVALID_ARGUMENT.withDescription("a queue is required")))
-        rejected <- refused.dequeue("", 1.second, 1).either
-        refusing <- refused.schedule("", Message.Outgoing(MessageKey("k1"), MessageId("m1"), "t", "e", Chunk.empty), 1.second).either
+        rejected <- refused.dequeue(DequeueRequest("", 1.second, 1)).either
+        refusing <- refused.schedule(ScheduleRequest("", Message.Outgoing(MessageKey("k1"), MessageId("m1"), "t", "e", Chunk.empty), 1.second)).either
         down     <- served(Refusing(Status.UNAVAILABLE))
-        gone     <- down.dequeue("orders", 1.second, 1).either
+        gone     <- down.dequeue(DequeueRequest("orders", 1.second, 1)).either
       yield assertTrue(
         rejected == Left(ServiceError.Rejected("a queue is required")),
         refusing == Left(ServiceError.Rejected("a queue is required")),

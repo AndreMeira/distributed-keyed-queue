@@ -3,6 +3,8 @@ package homelab.keyedqueue.e2e
 
 import homelab.keyedqueue.client.queue.QueueClient
 import homelab.keyedqueue.client.queue.model.*
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.client.{ Endpoint, ServiceError }
 import zio.*
 import zio.test.*
@@ -28,13 +30,13 @@ object ScheduleSpec extends ZIOSpecDefault:
           a         <- client(dkq.a)
           b         <- client(dkq.b)
           started   <- Clock.instant
-          scheduled <- a.schedule(name, message("k1", "m1"), 1.second)
-          claimed   <- b.dequeue(name, 10.seconds, 1)
+          scheduled <- a.schedule(ScheduleRequest(name, message("k1", "m1"), 1.second))
+          claimed   <- b.dequeue(DequeueRequest(name, 10.seconds, 1))
           arrived   <- Clock.instant
           _         <- settle(b, claimed)
           waited     = Duration.fromInterval(started, arrived)
         yield assertTrue(
-          scheduled == Scheduled.Recorded(1.second),
+          scheduled == ScheduleResponse.Recorded(1.second),
           ids(claimed) == Chunk(MessageId("m1")),
           waited >= 900.millis,
           waited <= 3.seconds,
@@ -46,20 +48,20 @@ object ScheduleSpec extends ZIOSpecDefault:
           name    = dkq.queue("schedule-first-wins")
           a      <- client(dkq.a)
           b      <- client(dkq.b)
-          first  <- a.schedule(name, message("k1", "m1"), 1.minute)
-          second <- b.schedule(name, message("k1", "m1"), 1.second)
+          first  <- a.schedule(ScheduleRequest(name, message("k1", "m1"), 1.minute))
+          second <- b.schedule(ScheduleRequest(name, message("k1", "m1"), 1.second))
         yield assertTrue(
-          first == Scheduled.Recorded(1.minute),
+          first == ScheduleResponse.Recorded(1.minute),
           second match
-            case Scheduled.Ignored(dueIn) => dueIn > 1.second
-            case _                        => false,
+            case ScheduleResponse.Ignored(dueIn) => dueIn > 1.second
+            case _                               => false,
         )
       },
       test("a delay beyond the horizon is rejected, with the service's reason") {
         for
           dkq     <- ZIO.service[Deployment]
           a       <- client(dkq.a)
-          refused <- a.schedule(dkq.queue("schedule-too-late"), message("k1", "m1"), 8.days).either
+          refused <- a.schedule(ScheduleRequest(dkq.queue("schedule-too-late"), message("k1", "m1"), 8.days)).either
         yield assertTrue(
           refused match
             case Left(ServiceError.Rejected(reason)) => reason.contains("deliver_after cannot exceed")
@@ -72,13 +74,13 @@ object ScheduleSpec extends ZIOSpecDefault:
           name     = dkq.queue("schedule-discarded")
           a       <- client(dkq.a)
           b       <- client(dkq.b)
-          _       <- a.enqueue(name, message("k1", "m1"))
-          _       <- b.schedule(name, message("k1", "m1"), 500.millis)
+          _       <- a.enqueue(EnqueueRequest(name, message("k1", "m1")))
+          _       <- b.schedule(ScheduleRequest(name, message("k1", "m1"), 500.millis))
           _       <- ZIO.sleep(1500.millis)
-          claimed <- a.dequeue(name, 5.seconds, 10)
+          claimed <- a.dequeue(DequeueRequest(name, 5.seconds, 10))
           _       <- settle(a, claimed)
-          again   <- a.dequeue(name, 1.second, 10)
-        yield assertTrue(ids(claimed) == Chunk(MessageId("m1")), again == Dequeued.Idle)
+          again   <- a.dequeue(DequeueRequest(name, 1.second, 10))
+        yield assertTrue(ids(claimed) == Chunk(MessageId("m1")), again == DequeueResponse.Idle)
       },
       test("a schedule outlives the instance that took it: the other one moves it on its backstop") {
         // SIGKILL right after the schedule is recorded: the early tick the accepting instance asked for dies
@@ -88,9 +90,9 @@ object ScheduleSpec extends ZIOSpecDefault:
           name     = dkq.queue("schedule-survives")
           b       <- client(dkq.b)
           a       <- client(dkq.a)
-          _       <- a.schedule(name, message("k1", "m1"), 1.second)
+          _       <- a.schedule(ScheduleRequest(name, message("k1", "m1"), 1.second))
           _       <- Compose.kill(dkq.a.name)
-          claimed <- b.dequeue(name, 20.seconds, 1)
+          claimed <- b.dequeue(DequeueRequest(name, 20.seconds, 1))
           _       <- settle(b, claimed)
         yield assertTrue(ids(claimed) == Chunk(MessageId("m1")))
       } @@ TestAspect.after(Compose.revive("dkq-a").orDie) @@ TestAspect.ifEnvNotSet("DKQ_E2E_ENDPOINTS"),
@@ -126,10 +128,10 @@ object ScheduleSpec extends ZIOSpecDefault:
      * @param dequeued what it answered
      * @return the ids; empty when it was idle
      */
-    def ids(dequeued: Dequeued): Chunk[MessageId] =
+    def ids(dequeued: DequeueResponse): Chunk[MessageId] =
       dequeued match
-        case Dequeued.Claimed(claim) => claim.messages.toChunk.map(messageId)
-        case Dequeued.Idle           => Chunk.empty
+        case DequeueResponse.Claimed(claim) => claim.messages.toChunk.map(messageId)
+        case DequeueResponse.Idle           => Chunk.empty
 
     /**
      * One delivered message's id.
@@ -146,10 +148,10 @@ object ScheduleSpec extends ZIOSpecDefault:
      * @param dequeued what it answered
      * @return noop once settled; aborts with `ServiceError` when the settle does not land
      */
-    def settle(client: QueueClient, dequeued: Dequeued): IO[ServiceError, Unit] =
+    def settle(client: QueueClient, dequeued: DequeueResponse): IO[ServiceError, Unit] =
       dequeued match
-        case Dequeued.Claimed(claim) => client.settle(claim.receipt, claim.messages.toChunk.map(done), Duration.Zero).unit
-        case Dequeued.Idle           => ZIO.unit
+        case DequeueResponse.Claimed(claim) => client.settle(SettleRequest(claim.receipt, claim.messages.toChunk.map(done), Duration.Zero)).unit
+        case DequeueResponse.Idle           => ZIO.unit
 
     /**
      * A message reported done.

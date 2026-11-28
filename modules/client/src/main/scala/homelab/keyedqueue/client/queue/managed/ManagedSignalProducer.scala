@@ -4,10 +4,11 @@ package homelab.keyedqueue.client.queue.managed
 import homelab.common.messaging.Producer
 import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.queue.managed.ManagedSignalProducer.given
-import homelab.keyedqueue.client.queue.{ MessageEncoder, QueueClient }
 import homelab.keyedqueue.client.queue.model.{ MessageId, MessageKey, Ready }
-import zio.{ Chunk, Random }
+import homelab.keyedqueue.client.queue.request.EnqueueRequest
+import homelab.keyedqueue.client.queue.{ MessageEncoder, QueueClient }
 import zio.schema.{ DeriveSchema, Schema }
+import zio.{ Chunk, Random }
 
 
 /**
@@ -31,7 +32,7 @@ final private[client] class ManagedSignalProducer(client: QueueClient, queue: St
     for {
       id     <- Random.nextUUID.map(_.toString)
       message = MessageEncoder.message(MessageKey(value.id), MessageId(id), value)
-      _      <- client.enqueue(queue, message)
+      _      <- client.enqueue(EnqueueRequest(queue, message))
     } yield ()
 
 }

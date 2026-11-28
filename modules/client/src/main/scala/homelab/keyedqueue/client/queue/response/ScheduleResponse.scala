@@ -1,4 +1,4 @@
-package homelab.keyedqueue.client.queue.model
+package homelab.keyedqueue.client.queue.response
 
 import zio.Duration
 
@@ -8,7 +8,7 @@ import zio.Duration
  *
  * Either way the message will arrive: the two cases differ in which schedule it arrives by.
  */
-enum Scheduled:
+enum ScheduleResponse:
 
   /**
    * This request was recorded.

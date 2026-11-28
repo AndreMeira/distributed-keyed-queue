@@ -1,9 +1,11 @@
 package homelab.keyedqueue.client.lock.managed
 
 
-import homelab.keyedqueue.client.lock.{ DistributedLock, LockClient }
 import homelab.keyedqueue.client.ServiceError
-import homelab.keyedqueue.client.lock.model.{ Acquired, Fence, Hold, Receipt, Refreshed }
+import homelab.keyedqueue.client.lock.model.{ Fence, Hold, Receipt }
+import homelab.keyedqueue.client.lock.request.*
+import homelab.keyedqueue.client.lock.response.*
+import homelab.keyedqueue.client.lock.{ DistributedLock, LockClient }
 import zio.*
 import zio.test.*
 
@@ -134,19 +136,19 @@ object ManagedDistributedLockSpec extends ZIOSpecDefault:
       lostAfter: Int,
       granting: Option[Duration],
     ) extends LockClient:
-      override def acquire(name: String, ttl: Duration, maxWait: Duration): IO[ServiceError, Acquired] =
-        ZIO.succeed(granted.fold(Acquired.Unavailable)(Acquired.Granted.apply))
-      override def tryAcquire(name: String, ttl: Duration): IO[ServiceError, Acquired]                 =
-        acquire(name, ttl, Duration.Zero)
-      override def release(receipt: Receipt): IO[ServiceError, Boolean]                                =
-        releases.update(_ + 1).as(true)
-      override def refresh(receipt: Receipt, ttl: Duration): IO[ServiceError, Refreshed]               =
+      override def acquire(request: AcquireRequest): IO[ServiceError, AcquireResponse]       =
+        ZIO.succeed(granted.fold(AcquireResponse.Unavailable)(AcquireResponse.Granted.apply))
+      override def tryAcquire(request: TryAcquireRequest): IO[ServiceError, AcquireResponse] =
+        acquire(AcquireRequest(request.name, request.ttl, Duration.Zero))
+      override def release(request: ReleaseRequest): IO[ServiceError, ReleaseResponse]       =
+        releases.update(_ + 1).as(ReleaseResponse(true))
+      override def refresh(request: RefreshRequest): IO[ServiceError, RefreshResponse]       =
         refreshes
-          .updateAndGet(_ :+ ttl)
+          .updateAndGet(_ :+ request.ttl)
           .tap(_ => renewed.succeed(()))
           .map: asked =>
-            if asked.length > lostAfter then Refreshed.Lost
-            else Refreshed.Renewed(Instant.EPOCH, granting.getOrElse(ttl))
+            if asked.length > lostAfter then RefreshResponse.Lost
+            else RefreshResponse.Renewed(Instant.EPOCH, granting.getOrElse(request.ttl))
 
     def fake(
       granted: Option[Hold],

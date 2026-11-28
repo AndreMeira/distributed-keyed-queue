@@ -3,6 +3,8 @@ package homelab.keyedqueue.e2e
 
 import homelab.keyedqueue.client.queue.QueueClient
 import homelab.keyedqueue.client.queue.model.*
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.client.{ Endpoint, ServiceError }
 import zio.*
 import zio.test.*
@@ -26,11 +28,11 @@ object ReplaceSpec extends ZIOSpecDefault:
           name   = dkq.queue("replace-in-flight")
           a     <- client(dkq.a)
           b     <- client(dkq.b)
-          _     <- a.enqueue(name, message("m1", "v1"))
-          first <- b.dequeue(name, 5.seconds, 1)
-          _     <- a.enqueue(name, message("m1", "v2"), OnDuplicate.Replace)
+          _     <- a.enqueue(EnqueueRequest(name, message("m1", "v1")))
+          first <- b.dequeue(DequeueRequest(name, 5.seconds, 1))
+          _     <- a.enqueue(EnqueueRequest(name, message("m1", "v2"), OnDuplicate.Replace))
           _     <- settle(b, first)
-          next  <- a.dequeue(name, 5.seconds, 1)
+          next  <- a.dequeue(DequeueRequest(name, 5.seconds, 1))
           _     <- settle(a, next)
         yield assertTrue(delivered(first) == Chunk("v1" -> 1), delivered(next) == Chunk("v2" -> 1))
       },
@@ -42,13 +44,13 @@ object ReplaceSpec extends ZIOSpecDefault:
           name   = dkq.queue("replace-retry")
           a     <- client(dkq.a)
           b     <- client(dkq.b)
-          _     <- a.enqueue(name, message("m1", "v1"))
-          first <- b.dequeue(name, 5.seconds, 1)
+          _     <- a.enqueue(EnqueueRequest(name, message("m1", "v1")))
+          first <- b.dequeue(DequeueRequest(name, 5.seconds, 1))
           _     <- ZIO.sleep(5.millis) // a different millisecond, so a different sent_at
-          _     <- a.enqueue(name, message("m1", "v1"), OnDuplicate.Replace)
+          _     <- a.enqueue(EnqueueRequest(name, message("m1", "v1"), OnDuplicate.Replace))
           _     <- settle(b, first)
-          next  <- a.dequeue(name, 1.second, 1)
-        yield assertTrue(delivered(first) == Chunk("v1" -> 1), next == Dequeued.Idle)
+          next  <- a.dequeue(DequeueRequest(name, 1.second, 1))
+        yield assertTrue(delivered(first) == Chunk("v1" -> 1), next == DequeueResponse.Idle)
       },
     ).provideShared(Deployment.layer, Scope.default)
       @@ TestAspect.withLiveClock
@@ -82,10 +84,10 @@ object ReplaceSpec extends ZIOSpecDefault:
      * @param dequeued what it answered
      * @return the contents and counts; empty when it was idle
      */
-    def delivered(dequeued: Dequeued): Chunk[(String, Int)] =
+    def delivered(dequeued: DequeueResponse): Chunk[(String, Int)] =
       dequeued match
-        case Dequeued.Claimed(claim) => claim.messages.toChunk.map(reading)
-        case Dequeued.Idle           => Chunk.empty
+        case DequeueResponse.Claimed(claim) => claim.messages.toChunk.map(reading)
+        case DequeueResponse.Idle           => Chunk.empty
 
     /**
      * One delivered message's content and delivery count.
@@ -103,10 +105,10 @@ object ReplaceSpec extends ZIOSpecDefault:
      * @param dequeued what it answered
      * @return noop once settled; aborts with `ServiceError` when the settle does not land
      */
-    def settle(client: QueueClient, dequeued: Dequeued): IO[ServiceError, Unit] =
+    def settle(client: QueueClient, dequeued: DequeueResponse): IO[ServiceError, Unit] =
       dequeued match
-        case Dequeued.Claimed(claim) => client.settle(claim.receipt, claim.messages.toChunk.map(done), Duration.Zero).unit
-        case Dequeued.Idle           => ZIO.unit
+        case DequeueResponse.Claimed(claim) => client.settle(SettleRequest(claim.receipt, claim.messages.toChunk.map(done), Duration.Zero)).unit
+        case DequeueResponse.Idle           => ZIO.unit
 
     /**
      * A message reported done.

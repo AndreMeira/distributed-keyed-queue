@@ -1,10 +1,12 @@
-package homelab.keyedqueue.client.queue.model
+package homelab.keyedqueue.client.queue.response
+
+import homelab.keyedqueue.client.queue.model.Claim
 
 
 /**
  * What waiting for work answered.
  */
-enum Dequeued:
+enum DequeueResponse:
 
   /**
    * A key's messages are this caller's until it settles them.

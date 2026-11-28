@@ -3,20 +3,9 @@ package homelab.keyedqueue.client.queue.managed
 
 import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.queue.QueueClient
-import homelab.keyedqueue.client.queue.model.{
-  Claim,
-  Dequeued,
-  Enqueued,
-  Message,
-  MessageId,
-  MessageKey,
-  OnDuplicate,
-  Receipt,
-  Renewed,
-  Scheduled,
-  Settled,
-  Verdict,
-}
+import homelab.keyedqueue.client.queue.model.{ Claim, Message, MessageId, MessageKey, OnDuplicate, Receipt, Verdict }
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
 import zio.*
 import zio.test.*
 
@@ -90,24 +79,20 @@ object HeartbeatSpec extends ZIOSpecDefault:
       val settles: Queue[(Receipt, Chunk[Verdict], Duration)],
     ) extends QueueClient:
 
-      override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration, onDuplicate: OnDuplicate): IO[ServiceError, Scheduled] =
-        ZIO.succeed(Scheduled.Recorded(deliverAfter))
+      override def schedule(request: ScheduleRequest): IO[ServiceError, ScheduleResponse] =
+        ZIO.succeed(ScheduleResponse.Recorded(request.deliverAfter))
 
-      override def enqueue(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate): IO[ServiceError, Enqueued] =
-        ZIO.succeed(Enqueued(0L))
+      override def enqueue(request: EnqueueRequest): IO[ServiceError, EnqueueResponse] =
+        ZIO.succeed(EnqueueResponse(0L))
 
-      override def dequeue(queue: String, maxWait: Duration, maxBatch: Int): IO[ServiceError, Dequeued] =
-        ZIO.succeed(Dequeued.Idle)
+      override def dequeue(request: DequeueRequest): IO[ServiceError, DequeueResponse] =
+        ZIO.succeed(DequeueResponse.Idle)
 
-      override def settle(
-        receipt: Receipt,
-        verdicts: Chunk[Verdict],
-        retryAfter: Duration,
-      ): IO[ServiceError, Settled] =
-        settles.offer((receipt, verdicts, retryAfter)).as(Settled.Applied)
+      override def settle(request: SettleRequest): IO[ServiceError, SettleResponse] =
+        settles.offer((request.receipt, request.verdicts, request.retryAfter)).as(SettleResponse.Applied)
 
-      override def heartbeat(receipts: Chunk[Receipt]): IO[ServiceError, Renewed] =
-        beats.offer(receipts).as(Renewed(Chunk.empty, Instant.EPOCH, lease))
+      override def heartbeat(request: HeartbeatRequest): IO[ServiceError, HeartbeatResponse] =
+        beats.offer(request.receipts).as(HeartbeatResponse(Chunk.empty, Instant.EPOCH, lease))
 
     def counting: UIO[Counting] =
       for

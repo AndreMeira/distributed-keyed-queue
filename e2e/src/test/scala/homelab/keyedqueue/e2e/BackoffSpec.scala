@@ -3,6 +3,8 @@ package homelab.keyedqueue.e2e
 
 import homelab.keyedqueue.client.queue.QueueClient
 import homelab.keyedqueue.client.queue.model.*
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.client.{ Endpoint, ServiceError }
 import zio.*
 import zio.test.*
@@ -27,13 +29,13 @@ object BackoffSpec extends ZIOSpecDefault:
           name      = dkq.queue("backoff-ends")
           a        <- client(dkq.a)
           b        <- client(dkq.b)
-          _        <- a.enqueue(name, message("k1", "m1"))
+          _        <- a.enqueue(EnqueueRequest(name, message("k1", "m1")))
           first    <- claim(b, name, 10.seconds)
           nacked   <- Clock.instant
-          _        <- b.settle(first.receipt, first.messages.toChunk.map(failed), 500.millis)
+          _        <- b.settle(SettleRequest(first.receipt, first.messages.toChunk.map(failed), 500.millis))
           again    <- claim(a, name, 10.seconds)
           returned <- Clock.instant
-          _        <- a.settle(again.receipt, again.messages.toChunk.map(done), Duration.Zero)
+          _        <- a.settle(SettleRequest(again.receipt, again.messages.toChunk.map(done), Duration.Zero))
           waited    = Duration.fromInterval(nacked, returned)
         yield assertTrue(
           again.messages.map(_.attempt).toChunk == Chunk(2),
@@ -51,13 +53,13 @@ object BackoffSpec extends ZIOSpecDefault:
           name   = dkq.queue("backoff-survives")
           a     <- client(dkq.a)
           b     <- client(dkq.b)
-          _     <- a.enqueue(name, message("k1", "m1"))
+          _     <- a.enqueue(EnqueueRequest(name, message("k1", "m1")))
           first <- claim(a, name, 10.seconds)
-          _     <- a.settle(first.receipt, first.messages.toChunk.map(failed), 1.second)
+          _     <- a.settle(SettleRequest(first.receipt, first.messages.toChunk.map(failed), 1.second))
           _     <- Compose.kill(dkq.a.name)
           _     <- ZIO.sleep(8.seconds)
           again <- claim(b, name, 1.second)
-          _     <- b.settle(again.receipt, again.messages.toChunk.map(done), Duration.Zero)
+          _     <- b.settle(SettleRequest(again.receipt, again.messages.toChunk.map(done), Duration.Zero))
         yield assertTrue(again.messages.map(_.attempt).toChunk == Chunk(2))
       } @@ TestAspect.after(Compose.revive("dkq-a").orDie) @@ TestAspect.ifEnvNotSet("DKQ_E2E_ENDPOINTS"),
     ).provideShared(Deployment.layer, Scope.default)
@@ -95,7 +97,7 @@ object BackoffSpec extends ZIOSpecDefault:
      * @return the claim; fails when the queue stayed idle
      */
     def claim(client: QueueClient, queue: String, wait: Duration): IO[ServiceError | String, Claim] =
-      client.dequeue(queue, wait, 1).flatMap(claimed(queue))
+      client.dequeue(DequeueRequest(queue, wait, 1)).flatMap(claimed(queue))
 
     /**
      * The claim a dequeue answered, or a failure when it answered idle.
@@ -104,10 +106,10 @@ object BackoffSpec extends ZIOSpecDefault:
      * @param dequeued what the dequeue answered
      * @return the claim; fails when there was none
      */
-    def claimed(queue: String)(dequeued: Dequeued): IO[String, Claim] =
+    def claimed(queue: String)(dequeued: DequeueResponse): IO[String, Claim] =
       dequeued match
-        case Dequeued.Claimed(claim) => ZIO.succeed(claim)
-        case Dequeued.Idle           => ZIO.fail(s"nothing came back from $queue")
+        case DequeueResponse.Claimed(claim) => ZIO.succeed(claim)
+        case DequeueResponse.Idle           => ZIO.fail(s"nothing came back from $queue")
 
     /**
      * A message reported failed.

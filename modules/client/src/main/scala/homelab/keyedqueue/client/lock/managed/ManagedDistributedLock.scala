@@ -2,7 +2,9 @@ package homelab.keyedqueue.client.lock.managed
 
 
 import homelab.keyedqueue.client.ServiceError
-import homelab.keyedqueue.client.lock.model.{ Acquired, Hold, Receipt, Refreshed }
+import homelab.keyedqueue.client.lock.model.{ Hold, Receipt }
+import homelab.keyedqueue.client.lock.request.*
+import homelab.keyedqueue.client.lock.response.*
 import homelab.keyedqueue.client.lock.{ DistributedLock, LockClient }
 import zio.*
 
@@ -42,9 +44,9 @@ final private[client] class ManagedDistributedLock(client: LockClient) extends D
     effect: ZIO[R, E, A]
   ): ZIO[R, ServiceError | E, Option[A]] = ZIO.scoped:
     ZIO.uninterruptibleMask: restore =>
-      restore(client.acquire(name, ttl, maxWait)).flatMap {
-        case Acquired.Unavailable   => ZIO.none
-        case Acquired.Granted(hold) => holding(hold) *> restore(effect).map(Some(_))
+      restore(client.acquire(AcquireRequest(name, ttl, maxWait))).flatMap {
+        case AcquireResponse.Unavailable   => ZIO.none
+        case AcquireResponse.Granted(hold) => holding(hold) *> restore(effect).map(Some(_))
       }
 
   /**
@@ -68,9 +70,9 @@ final private[client] class ManagedDistributedLock(client: LockClient) extends D
     effect: ZIO[R, E, A]
   ): ZIO[R, ServiceError | E, Option[A]] = ZIO.scoped:
     ZIO.uninterruptibleMask: restore =>
-      restore(client.tryAcquire(name, ttl)).flatMap {
-        case Acquired.Unavailable   => ZIO.none
-        case Acquired.Granted(hold) => holding(hold) *> restore(effect).map(Some(_))
+      restore(client.tryAcquire(TryAcquireRequest(name, ttl))).flatMap {
+        case AcquireResponse.Unavailable   => ZIO.none
+        case AcquireResponse.Granted(hold) => holding(hold) *> restore(effect).map(Some(_))
       }
 
   /**
@@ -86,7 +88,7 @@ final private[client] class ManagedDistributedLock(client: LockClient) extends D
    * @return noop once the renewals are running and the release is registered
    */
   private def holding(hold: Hold): ZIO[Scope, Nothing, Unit] =
-    ZIO.addFinalizer(client.release(hold.receipt).ignore)
+    ZIO.addFinalizer(client.release(ReleaseRequest(hold.receipt)).ignore)
       *> renewing(hold.receipt, hold.leaseTtl).ignore.forkScoped.interruptible.unit
 
   /**
@@ -101,7 +103,7 @@ final private[client] class ManagedDistributedLock(client: LockClient) extends D
    * @return noop when the hold is lost; aborts with a [[ServiceError]] when a call fails
    */
   private def renewing(receipt: Receipt, lease: Duration): IO[ServiceError, Unit] =
-    client.refresh(receipt, lease).delay(lease.dividedBy(2)).flatMap {
-      case Refreshed.Lost                => ZIO.unit
-      case Refreshed.Renewed(_, granted) => renewing(receipt, granted)
+    client.refresh(RefreshRequest(receipt, lease)).delay(lease.dividedBy(2)).flatMap {
+      case RefreshResponse.Lost                => ZIO.unit
+      case RefreshResponse.Renewed(_, granted) => renewing(receipt, granted)
     }

@@ -2,8 +2,10 @@ package homelab.keyedqueue.client.queue.managed
 
 
 import homelab.keyedqueue.client.ServiceError
-import homelab.keyedqueue.client.queue.{ Provider, QueueClient }
 import homelab.keyedqueue.client.queue.model.*
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
+import homelab.keyedqueue.client.queue.{ Provider, QueueClient }
 import zio.*
 import zio.test.*
 
@@ -38,8 +40,8 @@ object ManagedBatchInterruptionSpec extends ZIOSpecDefault:
       Message.Incoming(MessageKey("k1"), MessageId("m1"), "order.v1", "json", Chunk.empty, Instant.EPOCH, 1)
 
     /** The claim every round hands out. */
-    val claimed: Dequeued =
-      Dequeued.Claimed(Claim(Receipt("r1"), NonEmptyChunk(incoming), Instant.EPOCH, 1.second, backlogDepth = 0))
+    val claimed: DequeueResponse =
+      DequeueResponse.Claimed(Claim(Receipt("r1"), NonEmptyChunk(incoming), Instant.EPOCH, 1.second, backlogDepth = 0))
 
     /**
      * One consumer, interrupted after a random number of yields, and whether the claim it was handed was
@@ -72,7 +74,7 @@ object ManagedBatchInterruptionSpec extends ZIOSpecDefault:
      * @param answers what is still to be handed out
      * @param settles how many settles it was asked for
      */
-    final class Scripted(answers: Ref[Chunk[Dequeued]], settles: Ref[Int]) extends QueueClient:
+    final class Scripted(answers: Ref[Chunk[DequeueResponse]], settles: Ref[Int]) extends QueueClient:
 
       /**
        * Whether the scripted answer has been handed out.
@@ -88,22 +90,22 @@ object ManagedBatchInterruptionSpec extends ZIOSpecDefault:
        */
       def settled: UIO[Boolean] = settles.get.map(_ > 0)
 
-      override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration, onDuplicate: OnDuplicate): IO[ServiceError, Scheduled] =
-        ZIO.succeed(Scheduled.Recorded(deliverAfter))
+      override def schedule(request: ScheduleRequest): IO[ServiceError, ScheduleResponse] =
+        ZIO.succeed(ScheduleResponse.Recorded(request.deliverAfter))
 
-      override def enqueue(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate): IO[ServiceError, Enqueued] =
-        ZIO.succeed(Enqueued(0L))
+      override def enqueue(request: EnqueueRequest): IO[ServiceError, EnqueueResponse] =
+        ZIO.succeed(EnqueueResponse(0L))
 
-      override def dequeue(queue: String, maxWait: Duration, maxBatch: Int): IO[ServiceError, Dequeued] =
+      override def dequeue(request: DequeueRequest): IO[ServiceError, DequeueResponse] =
         answers.modify:
           case answer +: rest => (answer, rest)
-          case _              => (Dequeued.Idle, Chunk.empty)
+          case _              => (DequeueResponse.Idle, Chunk.empty)
 
-      override def settle(receipt: Receipt, verdicts: Chunk[Verdict], retryAfter: Duration): IO[ServiceError, Settled] =
-        settles.update(_ + 1).as(Settled.Applied)
+      override def settle(request: SettleRequest): IO[ServiceError, SettleResponse] =
+        settles.update(_ + 1).as(SettleResponse.Applied)
 
-      override def heartbeat(receipts: Chunk[Receipt]): IO[ServiceError, Renewed] =
-        ZIO.succeed(Renewed(Chunk.empty, Instant.EPOCH, 1.second))
+      override def heartbeat(request: HeartbeatRequest): IO[ServiceError, HeartbeatResponse] =
+        ZIO.succeed(HeartbeatResponse(Chunk.empty, Instant.EPOCH, 1.second))
 
     object Scripted:
 
@@ -113,7 +115,7 @@ object ManagedBatchInterruptionSpec extends ZIOSpecDefault:
        * @param answer what the first dequeue gets
        * @return the client
        */
-      def make(answer: Dequeued): UIO[Scripted] =
+      def make(answer: DequeueResponse): UIO[Scripted] =
         for
           answers <- Ref.make(Chunk(answer))
           settles <- Ref.make(0)

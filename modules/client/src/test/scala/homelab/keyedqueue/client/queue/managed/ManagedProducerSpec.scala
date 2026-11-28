@@ -1,22 +1,12 @@
 package homelab.keyedqueue.client.queue.managed
 
 
-import homelab.keyedqueue.client.queue.{ Provider, QueueClient }
 import homelab.keyedqueue.client.ServiceError
+import homelab.keyedqueue.client.queue.model.{ Message, MessageId, MessageKey, OnDuplicate, Receipt, Verdict }
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.client.queue.{ MessageDecoder, MessageEncoder, Partition }
-import homelab.keyedqueue.client.queue.model.{
-  Dequeued,
-  Enqueued,
-  Message,
-  MessageId,
-  MessageKey,
-  OnDuplicate,
-  Receipt,
-  Renewed,
-  Scheduled,
-  Settled,
-  Verdict,
-}
+import homelab.keyedqueue.client.queue.{ Provider, QueueClient }
 import zio.*
 import zio.schema.{ DeriveSchema, Schema }
 import zio.test.*
@@ -100,23 +90,19 @@ object ManagedProducerSpec extends ZIOSpecDefault:
     /** A client that records what it was asked to send. */
     final class Fake(val sent: Ref[Chunk[(String, Message.Outgoing)]]) extends QueueClient:
 
-      override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration, onDuplicate: OnDuplicate): IO[ServiceError, Scheduled] =
-        ZIO.succeed(Scheduled.Recorded(deliverAfter))
+      override def schedule(request: ScheduleRequest): IO[ServiceError, ScheduleResponse] =
+        ZIO.succeed(ScheduleResponse.Recorded(request.deliverAfter))
 
-      override def enqueue(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate): IO[ServiceError, Enqueued] =
-        sent.update(_ :+ (queue, message)).as(Enqueued(3L))
+      override def enqueue(request: EnqueueRequest): IO[ServiceError, EnqueueResponse] =
+        sent.update(_ :+ (request.queue, request.message)).as(EnqueueResponse(3L))
 
-      override def dequeue(queue: String, maxWait: Duration, maxBatch: Int): IO[ServiceError, Dequeued] =
-        ZIO.succeed(Dequeued.Idle)
+      override def dequeue(request: DequeueRequest): IO[ServiceError, DequeueResponse] =
+        ZIO.succeed(DequeueResponse.Idle)
 
-      override def settle(
-        receipt: Receipt,
-        verdicts: Chunk[Verdict],
-        retryAfter: Duration,
-      ): IO[ServiceError, Settled] =
-        ZIO.succeed(Settled.Applied)
+      override def settle(request: SettleRequest): IO[ServiceError, SettleResponse] =
+        ZIO.succeed(SettleResponse.Applied)
 
-      override def heartbeat(receipts: Chunk[Receipt]): IO[ServiceError, Renewed] =
-        ZIO.succeed(Renewed(Chunk.empty, Instant.EPOCH, 30.seconds))
+      override def heartbeat(request: HeartbeatRequest): IO[ServiceError, HeartbeatResponse] =
+        ZIO.succeed(HeartbeatResponse(Chunk.empty, Instant.EPOCH, 30.seconds))
 
     def fake = Ref.make(Chunk.empty[(String, Message.Outgoing)]).map(Fake(_))

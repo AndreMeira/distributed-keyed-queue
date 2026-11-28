@@ -2,8 +2,10 @@ package homelab.keyedqueue.client.queue.managed
 
 
 import homelab.keyedqueue.client.ServiceError
-import homelab.keyedqueue.client.queue.{ MessageEncoder, Provider, QueueClient }
 import homelab.keyedqueue.client.queue.model.*
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
+import homelab.keyedqueue.client.queue.{ MessageEncoder, Provider, QueueClient }
 import zio.*
 import zio.test.*
 
@@ -67,8 +69,8 @@ object SignalConsumerSpec extends ZIOSpecDefault:
      * @param of the claim's messages, at least one
      * @return the dequeue answer handing them out
      */
-    def claim(of: Message.Incoming*): Dequeued =
-      Dequeued.Claimed(Claim(Receipt("r1"), NonEmptyChunk.fromIterable(of.head, of.tail), Instant.EPOCH, 30.seconds, backlogDepth = 0))
+    def claim(of: Message.Incoming*): DequeueResponse =
+      DequeueResponse.Claimed(Claim(Receipt("r1"), NonEmptyChunk.fromIterable(of.head, of.tail), Instant.EPOCH, 30.seconds, backlogDepth = 0))
 
     /**
      * A signal consumer's configuration over the `signals` queue.
@@ -86,24 +88,24 @@ object SignalConsumerSpec extends ZIOSpecDefault:
      * @param settled every verdict it was told
      * @param waits every `retryAfter` it was told
      */
-    final class Fake(answers: Ref[Chunk[Dequeued]], val settled: Ref[Chunk[Verdict]], val waits: Ref[Chunk[Duration]]) extends QueueClient:
+    final class Fake(answers: Ref[Chunk[DequeueResponse]], val settled: Ref[Chunk[Verdict]], val waits: Ref[Chunk[Duration]]) extends QueueClient:
 
-      override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration, onDuplicate: OnDuplicate): IO[ServiceError, Scheduled] =
-        ZIO.succeed(Scheduled.Recorded(deliverAfter))
+      override def schedule(request: ScheduleRequest): IO[ServiceError, ScheduleResponse] =
+        ZIO.succeed(ScheduleResponse.Recorded(request.deliverAfter))
 
-      override def enqueue(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate): IO[ServiceError, Enqueued] =
-        ZIO.succeed(Enqueued(0L))
+      override def enqueue(request: EnqueueRequest): IO[ServiceError, EnqueueResponse] =
+        ZIO.succeed(EnqueueResponse(0L))
 
-      override def dequeue(queue: String, maxWait: Duration, maxBatch: Int): IO[ServiceError, Dequeued] =
+      override def dequeue(request: DequeueRequest): IO[ServiceError, DequeueResponse] =
         answers.modify:
           case answer +: rest => (answer, rest)
-          case _              => (Dequeued.Idle, Chunk.empty)
+          case _              => (DequeueResponse.Idle, Chunk.empty)
 
-      override def settle(receipt: Receipt, verdicts: Chunk[Verdict], retryAfter: Duration): IO[ServiceError, Settled] =
-        settled.update(_ ++ verdicts) *> waits.update(_ :+ retryAfter).as(Settled.Applied)
+      override def settle(request: SettleRequest): IO[ServiceError, SettleResponse] =
+        settled.update(_ ++ request.verdicts) *> waits.update(_ :+ request.retryAfter).as(SettleResponse.Applied)
 
-      override def heartbeat(receipts: Chunk[Receipt]): IO[ServiceError, Renewed] =
-        ZIO.succeed(Renewed(Chunk.empty, Instant.EPOCH, 30.seconds))
+      override def heartbeat(request: HeartbeatRequest): IO[ServiceError, HeartbeatResponse] =
+        ZIO.succeed(HeartbeatResponse(Chunk.empty, Instant.EPOCH, 30.seconds))
 
     /**
      * A client scripted with `scripted`.
@@ -111,7 +113,7 @@ object SignalConsumerSpec extends ZIOSpecDefault:
      * @param scripted what its dequeues answer, in order
      * @return the client
      */
-    def fake(scripted: Dequeued*): UIO[Fake] =
+    def fake(scripted: DequeueResponse*): UIO[Fake] =
       for
         answers <- Ref.make(Chunk.fromIterable(scripted))
         settled <- Ref.make(Chunk.empty[Verdict])

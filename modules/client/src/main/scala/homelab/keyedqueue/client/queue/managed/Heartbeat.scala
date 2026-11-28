@@ -3,7 +3,9 @@ package homelab.keyedqueue.client.queue.managed
 
 import homelab.keyedqueue.client.queue.QueueClient
 import homelab.keyedqueue.client.queue.managed.Heartbeat.State
-import homelab.keyedqueue.client.queue.model.{ Claim, Receipt, Renewed, Verdict }
+import homelab.keyedqueue.client.queue.model.{ Claim, Receipt, Verdict }
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
 import zio.*
 
 
@@ -73,7 +75,7 @@ final private[queue] class Heartbeat(client: QueueClient, scope: Scope, state: R
    */
   private def handBack(claim: Claim): UIO[Unit] = {
     val verdicts = claim.messages.map(message => Verdict(message.id, Verdict.Outcome.Failed))
-    client.settle(claim.receipt, verdicts.toChunk, Duration.Zero).ignore
+    client.settle(SettleRequest(claim.receipt, verdicts.toChunk, Duration.Zero)).ignore
   }
 
   /**
@@ -134,7 +136,7 @@ final private[queue] class Heartbeat(client: QueueClient, scope: Scope, state: R
    * @return noop once it has been sent
    */
   private def beat(outstanding: Set[Receipt]): UIO[Unit] =
-    client.heartbeat(Chunk.fromIterable(outstanding)).flatMap(renewed).ignore
+    client.heartbeat(HeartbeatRequest(Chunk.fromIterable(outstanding))).flatMap(renewed).ignore
 
   /**
    * Take what a beat answered: stop renewing what is no longer held, and keep its cadence.
@@ -142,7 +144,7 @@ final private[queue] class Heartbeat(client: QueueClient, scope: Scope, state: R
    * @param answer what the service said
    * @return noop once the registry and the cadence match it
    */
-  private def renewed(answer: Renewed): UIO[Unit] = state.update:
+  private def renewed(answer: HeartbeatResponse): UIO[Unit] = state.update:
     case State.Idle             => State.Idle
     case State.Beating(held, _) => State.Beating(held -- answer.stale, answer.leaseTtl.dividedBy(2))
 

@@ -2,7 +2,8 @@ package homelab.keyedqueue.client.queue
 
 
 import homelab.keyedqueue.client.queue.managed.GrpcClient
-import homelab.keyedqueue.client.queue.model.{ Dequeued, Enqueued, Message, OnDuplicate, Receipt, Renewed, Scheduled, Settled, Verdict }
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.client.{ Endpoint, ServiceError }
 import homelab.keyedqueue.v1.ZioKeyedQueueService.KeyedQueueClient
 import io.grpc.ManagedChannelBuilder
@@ -24,70 +25,47 @@ trait QueueClient:
   /**
    * Hand a message to a key's queue.
    *
-   * A message whose id is already in the key's backlog is dropped by default, which is what makes a retry harmless;
-   * `OnDuplicate.Replace` puts this one's content in its place instead.
-   *
-   * @param queue which queue to send to
-   * @param message what to send, already written by an encoder
-   * @param onDuplicate what it does to a message with the same id already in its key's backlog
+   * @param request where it goes, what it is, and what it does to a message with the same id
    * @return how deep the key is now; aborts with a [[ServiceError]] when the call does not land
    */
-  def enqueue(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate = OnDuplicate.KeepFirst): IO[ServiceError, Enqueued]
+  def enqueue(request: EnqueueRequest): IO[ServiceError, EnqueueResponse]
 
   /**
    * Hand a message to a key's queue, to be appended after a delay rather than now.
    *
-   * Until it falls due no consumer sees it; from then on it is an ordinary message of its key. Its id is what
-   * makes a repeated call harmless: a message with this id already scheduled for the key wins, and this one is
-   * `Ignored`. An id still queued for the key when it falls due is the same message, so this one is then
-   * discarded, as a repeated enqueue would be. With `OnDuplicate.Replace`, this one takes the earlier schedule's
-   * place, content and due time, and once due it replaces a queued copy's content instead of being discarded.
-   *
-   * @param queue which queue to send to
-   * @param message what to send, already written by an encoder
-   * @param deliverAfter how long from now it becomes claimable, measured on the service's clock; must be greater
-   *                     than zero and within the service's horizon (7 days by default)
-   * @param onDuplicate what it does to a message with the same id already scheduled, and once due queued, for its key
+   * @param request where it goes, what it is, how long until it is due, and what it does to a message with the
+   *                same id
    * @return which schedule it will arrive by, and how long until then; aborts with a [[ServiceError]] when the
    *         call does not land, `Rejected` for a delay the service refuses
    */
-  def schedule(
-    queue: String,
-    message: Message.Outgoing,
-    deliverAfter: Duration,
-    onDuplicate: OnDuplicate = OnDuplicate.KeepFirst,
-  ): IO[ServiceError, Scheduled]
+  def schedule(request: ScheduleRequest): IO[ServiceError, ScheduleResponse]
 
   /**
    * Wait for a key's messages, and claim them.
    *
-   * @param queue which queue to take from
-   * @param maxWait how long to block for work, which the service may shorten to its own ceiling
-   * @param maxBatch the most messages to claim at once, which the service may lower to its own ceiling
+   * @param request which queue, how long to wait, and the most to claim
    * @return the claim, or `Idle` when the wait elapsed; aborts with a [[ServiceError]] when the call does
    *         not land
    */
-  def dequeue(queue: String, maxWait: Duration, maxBatch: Int): IO[ServiceError, Dequeued]
+  def dequeue(request: DequeueRequest): IO[ServiceError, DequeueResponse]
 
   /**
    * Report what became of some of a claim's messages.
    *
-   * @param receipt the handle the claim came with
-   * @param verdicts what became of each message named; ids this claim does not own are ignored
-   * @param retryAfter how long the key should wait before anything failed here is delivered again
+   * @param request the claim, what became of each message named, and how long a failure holds the key back
    * @return whether it applied, or the claim was already revoked; aborts with a [[ServiceError]] when the
    *         call does not land
    */
-  def settle(receipt: Receipt, verdicts: Chunk[Verdict], retryAfter: Duration): IO[ServiceError, Settled]
+  def settle(request: SettleRequest): IO[ServiceError, SettleResponse]
 
   /**
    * Renew every claim this consumer still holds, in one call.
    *
-   * @param receipts everything it believes it holds; empty is legal
+   * @param request everything it believes it holds
    * @return the new deadline, the span it runs for, and which of those receipts are no longer held;
    *         aborts with a [[ServiceError]] when the call does not land
    */
-  def heartbeat(receipts: Chunk[Receipt]): IO[ServiceError, Renewed]
+  def heartbeat(request: HeartbeatRequest): IO[ServiceError, HeartbeatResponse]
 
 
 object QueueClient:
