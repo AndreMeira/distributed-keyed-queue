@@ -16,4 +16,4 @@ import homelab.keyedqueue.domain.types.QueueName
  * @param message what was sent, ordered by its own key
  * @param onDuplicate what it does to a message with the same id already in its key's backlog
  */
-final case class Submission(queue: QueueName, message: Message, onDuplicate: OnDuplicate = OnDuplicate.KeepFirst)
+final case class Submission(queue: QueueName, message: Message, onDuplicate: OnDuplicate)

@@ -3,8 +3,8 @@ package homelab.keyedqueue.infrastructure.redis
 
 import homelab.common.error.ApplicationError
 import homelab.keyedqueue.SpecHelper
-import homelab.keyedqueue.domain.model.queue.{ Grant, Message, OnDuplicate, ScheduledSubmission, Settlement, Submission }
 import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
+import homelab.keyedqueue.domain.model.queue.{ Grant, Message, OnDuplicate, ScheduledSubmission, Settlement, Submission }
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.types.*
 import zio.*
@@ -150,8 +150,8 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
         for
           store  <- ZIO.service[QueueStore]
           queue   = QueueName("attempts-per-key")
-          _      <- store.enqueue(Submission(queue, message("k1", "m1", "a")))
-          _      <- store.enqueue(Submission(queue, message("k2", "m1", "b")))
+          _      <- store.enqueue(Submission(queue, message("k1", "m1", "a"), OnDuplicate.KeepFirst))
+          _      <- store.enqueue(Submission(queue, message("k2", "m1", "b"), OnDuplicate.KeepFirst))
           first  <- claimed(store, queue, 1)
           _      <- store.settle(settlement(first, "m1", Verdict.Failed))
           second <- claimed(store, queue, 1)

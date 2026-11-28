@@ -21,5 +21,5 @@ final case class ScheduleRequest(
   queue: String,
   message: EnqueueRequest.Message,
   deliverAfter: Duration,
-  onDuplicate: OnDuplicate = OnDuplicate.KeepFirst,
+  onDuplicate: OnDuplicate,
 )
