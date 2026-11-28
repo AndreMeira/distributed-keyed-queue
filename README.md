@@ -95,9 +95,14 @@ and the **lease expiry**. Every `Settle` names the receipt and what became of wh
 that works longer than the lease must `Heartbeat` on a tick, and must stop the moment a heartbeat reports a
 claim stale — that is the half of the contract DKQ cannot enforce for you.
 
+A message id is unique within its key's backlog. By default a repeat is the same message and is dropped, which
+makes a producer's retry harmless; an `Enqueue` or `Schedule` sent with `on_duplicate = REPLACE` replaces the
+content instead, in place, and a copy already in flight stays with its consumer
+([`docs/architecture/guarantees.md`](docs/architecture/guarantees.md), D5 and D6).
+
 A `Schedule` is an enqueue that becomes claimable after `deliver_after`, measured on the store's clock and at
-most 7 days by default. The first schedule of an id wins, and there is no rescheduling or cancel; from its due
-time it is an ordinary message of its key. See
+most 7 days by default. By default the first schedule of an id wins; a replacing one moves it, content and due
+time. There is no cancel. From its due time it is an ordinary message of its key. See
 [`docs/architecture/scheduling.md`](docs/architecture/scheduling.md).
 
 ### The lock

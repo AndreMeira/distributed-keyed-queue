@@ -81,11 +81,32 @@ object Outbound:
   /**
    * A message as a `v1.Message`, which is also how it is stored.
    *
+   * Built field by field rather than derived: the derivation filled `sent_at` with an empty `Timestamp` (the epoch)
+   * instead of using the transformer above, so every stored and delivered message lost when it was sent.
+   *
    * @param message the message
    * @return its `v1.Message`
    */
   def toProto(message: Message): v1.Message =
-    message.transformInto[v1.Message]
+    v1.Message(
+      key = message.key,
+      messageId = message.messageId,
+      payloadType = message.payloadType,
+      encoding = message.encoding,
+      sentAt = message.sentAt.map(timestamp),
+      payload = ByteString.copyFrom(message.payload.toArray),
+    )
+
+  /**
+   * An instant as a protobuf `Timestamp`.
+   *
+   * Visible to the other codecs so the stored form's stamp is built from it, without serialising a whole message.
+   *
+   * @param instant the instant
+   * @return its `Timestamp`
+   */
+  private[codecs] def timestamp(instant: Instant): Timestamp =
+    Timestamp(seconds = instant.getEpochSecond, nanos = instant.getNano)
 
   extension (response: EnqueueResponse)
     /** @return the `v1.EnqueueResponse` */

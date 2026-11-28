@@ -56,7 +56,7 @@ final class RedisQueueStore(
   override def enqueue(submission: Submission): IO[RedisFailure, Long] =
     monitor.trace("RedisQueueStore.enqueue"):
       connection.provide:
-        scripts.enqueue.execute(layout.queue(submission.queue), submission.message)
+        scripts.enqueue.execute(layout.queue(submission.queue), submission.message, submission.onDuplicate)
 
   /**
    * Claim whatever is claimable, without waiting.

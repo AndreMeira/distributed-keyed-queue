@@ -33,8 +33,10 @@ message Message {
 message EnqueueRequest {
   // The queue's name. Required, and may not contain ':' (the store joins a queue's name and its keys with
   // colons, so one in the name could spell another queue's key). A key and a message id may hold anything.
-  string   queue    = 1;
-  Message  message = 2;
+  string      queue        = 1;
+  Message     message      = 2;
+  // What this message does to one with the same id already in its key's backlog. Unset is KEEP_FIRST.
+  OnDuplicate on_duplicate = 3;
 }
 message EnqueueResponse {
   uint64 key_depth = 1;  // how many messages this key now has queued; a metric, not a decision
@@ -55,6 +57,9 @@ message ScheduleRequest {
   // "deliver now" is what Enqueue is for. At most the service's horizon (`max-schedule-ahead`, 7 days by
   // default); a longer delay is refused, not clamped.
   google.protobuf.Duration deliver_after = 3;
+  // What this message does to one with the same id already scheduled for its key (REPLACE also moves its due
+  // time), and, once due, to one already in its key's backlog. Unset is KEEP_FIRST.
+  OnDuplicate              on_duplicate  = 4;
 }
 message ScheduleResponse {
   // False when a message with this id was already scheduled for the key, so this request was ignored.
@@ -109,6 +114,17 @@ message Delivery {
   string   message_id = 1;
   Message  message    = 2;
   uint32   attempt    = 3;  // 1 on first delivery, 2+ after a reclaim
+}
+
+// What a message does to one with the same id already in its key's backlog: queued, in flight, or scheduled.
+// Zero is KEEP_FIRST, so a caller that never sets it keeps the behaviour D5 describes.
+enum OnDuplicate {
+  // The message already there wins; this one is accepted and dropped (D5). What makes a producer's retry harmless.
+  ON_DUPLICATE_KEEP_FIRST = 0;
+  // This message's content replaces the one already there, which keeps its place in line; its delivery count
+  // starts again, and identical content (`sent_at` aside) changes nothing. A copy in flight stays with its consumer, whose settle of that
+  // id is then a no-op on the message: the replacement is delivered by the next claim (D6).
+  ON_DUPLICATE_REPLACE    = 1;
 }
 
 enum Outcome {

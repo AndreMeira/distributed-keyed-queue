@@ -8,7 +8,7 @@
 -- KEYS[5] wake       stream  one entry per key made claimable
 -- KEYS[6] sequence   string  the counter that scores `ready`
 -- ARGV[1] limit      most entries to handle per sweep
--- ARGV[2] prefix     key namespace, e.g. {p:3}:v4:q:orders — see the note on cluster hash tags
+-- ARGV[2] prefix     key namespace, e.g. {p:3}:v5:q:orders — see the note on cluster hash tags
 -- ARGV[3] queue      named in the wake entries, because the stream is shared by the whole partition
 -- returns            the reclaimed keys
 --
@@ -19,7 +19,7 @@
 -- claimed — there is no half-claimed state to recover and no per-connection liveness to track. The lease is
 -- the only thing that expires.
 --
--- `owned` is built here rather than declared in KEYS, because which keys have expired is not known until
+-- `owned` and `replaced` are built here rather than declared in KEYS, because which keys have expired is not known until
 -- the range query runs. That is only safe because every name shares the `prefix` hash tag and therefore one
 -- cluster slot.
 local claimed, ready, fence, delayed, wake, sequence = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6]
@@ -43,6 +43,10 @@ for _, key in ipairs(expired) do
   -- The attempt counts are left alone on purpose: a reclaim IS a delivery that did not finish, and it
   -- should show.
   redis.call('DEL', prefix .. ':owned:' .. key)
+
+  -- The ids whose content was replaced while the claim held them need no repair: the replacement is already in
+  -- each one's place, for the next claim. Only the marks go, with the ownership they qualified.
+  redis.call('DEL', prefix .. ':replaced:' .. key)
 
   -- Revoking the claim invalidates the token, so the silent consumer's settle is rejected even if nobody
   -- has claimed the key yet. Without this, a zombie finishing late would re-queue an already-queued key.

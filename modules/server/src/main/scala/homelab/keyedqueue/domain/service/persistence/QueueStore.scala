@@ -25,7 +25,11 @@ trait QueueStore:
   /**
    * Accept a message for a key, and make the key claimable if nothing is working it.
    *
-   * The key is the message's own, so a message cannot be filed under a key that disagrees with it.
+   * The key is the message's own, so a message cannot be filed under a key that disagrees with it. A message
+   * whose id is already in the key's backlog, queued or in flight, is the submission's `onDuplicate` to settle:
+   * `KeepFirst` drops this one (D5); `Replace` puts its content in the other's place, restarts its delivery count,
+   * and leaves a copy in flight to its consumer, whose settle of that id then changes nothing but the claim (D6).
+   * Identical content, `sent_at` aside, changes nothing either way.
    *
    * @param submission where the message goes, and the message
    * @return the key's queue depth after the append; aborts with an `AdapterError` if the store fails
@@ -36,9 +40,9 @@ trait QueueStore:
    * Accept a message to be appended to its key's line once its delay has elapsed.
    *
    * Until then it waits outside the line, and nothing claims it. A message with the same id already scheduled
-   * for the same key wins: this one is ignored, and the answer says so. An id is not compared with the key's
-   * queued messages here, only when the message is moved: then, as for any enqueue, an id still queued for the
-   * key means the scheduled copy is discarded.
+   * for the same key wins under `KeepFirst`: this one is ignored, and the answer says so. Under `Replace` this one
+   * takes its place, content and due time, and is recorded. An id is not compared with the key's queued messages
+   * here, only when the message is moved: then it is applied as an enqueue with the same `onDuplicate`.
    *
    * @param scheduled where the message goes, the message, and how long until it is due
    * @return whether it was recorded and how long until the recorded schedule is due, on the store's clock;
@@ -50,7 +54,8 @@ trait QueueStore:
    * Append every scheduled message that has fallen due to its key's line, as an enqueue would.
    *
    * Idempotent, so every instance can run it without coordination: one moves an entry, the others find it
-   * gone. A message whose id is still queued for its key is discarded rather than appended (D5).
+   * gone. A message whose id is still in its key's backlog is applied with its own `onDuplicate`: discarded under
+   * `KeepFirst` (D5), put in the other's place under `Replace` (D6).
    *
    * @param limit the most entries to move per part of the store in one call; a full call says so, and is
    *              repeated
@@ -77,7 +82,9 @@ trait QueueStore:
    * Report what happened to some of what a claim owns.
    *
    * An id the claim does not own is ignored rather than refused, which is what makes a retried settle
-   * harmless: settling removes the id from what the claim owns, and removing it again finds nothing.
+   * harmless: settling removes the id from what the claim owns, and removing it again finds nothing. An id whose
+   * content was replaced since the claim took it is settled without touching the message: the replacement stays
+   * where it is, for the next claim, and asks for no backoff.
    *
    * @param settlement the claim, what became of the messages it names, and any backoff
    * @return true when applied, false when the claim had already been revoked; aborts with an
@@ -136,7 +143,8 @@ object QueueStore:
   /**
    * What a schedule recorded.
    *
-   * @param scheduled false when the id was already scheduled for the key, so the request was ignored
+   * @param scheduled false when the id was already scheduled for the key and the request kept the first, so it
+   *                  was ignored; true when it was recorded, as new or in the place of the earlier one (`Replace`)
    * @param dueIn how long until the recorded schedule is due, on the store's clock
    */
   final case class Scheduled(scheduled: Boolean, dueIn: Duration)
@@ -144,8 +152,10 @@ object QueueStore:
   /**
    * What one move of due messages did.
    *
-   * @param moved how many due messages were appended to their key's line
-   * @param discarded how many were dropped because their id was still queued for the key
+   * @param moved how many due messages were appended to their key's line, or put in the place of a message with
+   *              the same id (`Replace`)
+   * @param discarded how many were dropped because their id was still in the key's backlog (`KeepFirst`), or
+   *                  because their content was the one already there (`Replace`)
    * @param full whether a part of the store hit the limit, so more may be due right now
    * @param nextDueIn how long until the next scheduled message falls due, on the store's clock; absent when
    *                  nothing is scheduled

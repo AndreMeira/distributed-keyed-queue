@@ -202,7 +202,7 @@ object KeyLayout:
    * Gate-only: a mismatch is refused, never migrated, and it does not cover client-held state
    * (`docs/architecture/redis-cluster.md`, `docs/research/schema-versioned-keys.md`).
    */
-  val schemaVersion: Int = 4
+  val schemaVersion: Int = 5
 
   /** The schema version as every key carries it, between the hash tag and the rest of the name. */
   val segment: String = s"v$schemaVersion"

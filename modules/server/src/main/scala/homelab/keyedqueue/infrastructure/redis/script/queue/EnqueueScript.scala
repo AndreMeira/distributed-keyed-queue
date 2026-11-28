@@ -1,7 +1,7 @@
 package homelab.keyedqueue.infrastructure.redis.script.queue
 
 
-import homelab.keyedqueue.domain.model.queue.Message
+import homelab.keyedqueue.domain.model.queue.{ Message, OnDuplicate }
 import homelab.keyedqueue.infrastructure.redis.RedisFailure
 import homelab.keyedqueue.infrastructure.redis.Connection.Commands
 import homelab.keyedqueue.infrastructure.redis.Connection
@@ -14,7 +14,7 @@ import zio.*
 
 object EnqueueScript:
 
-  type Input  = (keys: QueueKeys, message: Message)
+  type Input  = (keys: QueueKeys, message: Message, onDuplicate: OnDuplicate)
   type Output = Long
 
   /**

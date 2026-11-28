@@ -3,7 +3,7 @@
 -- KEYS[1] delayed    zset  <len(queue)>:<queue><key> -> when that key may be worked again (unix millis)
 -- KEYS[2] wake       stream  the partition's; one entry per queue in which a key was made claimable
 -- ARGV[1] limit      the most elapsed backoffs to release in this call
--- ARGV[2] queues     what every queue key of the partition starts with, e.g. {p:3}:v4:q:
+-- ARGV[2] queues     what every queue key of the partition starts with, e.g. {p:3}:v5:q:
 -- returns            {released, full (1 or 0), millis until the next backoff ends, or -1 when none}
 --
 -- A nack that asks for a wait holds back its KEY, not one message (C6): settle.lua scores the key here instead of

@@ -2,7 +2,7 @@ package homelab.keyedqueue.client.queue
 
 
 import homelab.keyedqueue.client.queue.managed.GrpcClient
-import homelab.keyedqueue.client.queue.model.{ Dequeued, Enqueued, Message, Receipt, Renewed, Scheduled, Settled, Verdict }
+import homelab.keyedqueue.client.queue.model.{ Dequeued, Enqueued, Message, OnDuplicate, Receipt, Renewed, Scheduled, Settled, Verdict }
 import homelab.keyedqueue.client.{ Endpoint, ServiceError }
 import homelab.keyedqueue.v1.ZioKeyedQueueService.KeyedQueueClient
 import io.grpc.ManagedChannelBuilder
@@ -24,11 +24,15 @@ trait QueueClient:
   /**
    * Hand a message to a key's queue.
    *
+   * A message whose id is already in the key's backlog is dropped by default, which is what makes a retry harmless;
+   * `OnDuplicate.Replace` puts this one's content in its place instead.
+   *
    * @param queue which queue to send to
    * @param message what to send, already written by an encoder
+   * @param onDuplicate what it does to a message with the same id already in its key's backlog
    * @return how deep the key is now; aborts with a [[ServiceError]] when the call does not land
    */
-  def enqueue(queue: String, message: Message.Outgoing): IO[ServiceError, Enqueued]
+  def enqueue(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate = OnDuplicate.KeepFirst): IO[ServiceError, Enqueued]
 
   /**
    * Hand a message to a key's queue, to be appended after a delay rather than now.
@@ -36,16 +40,23 @@ trait QueueClient:
    * Until it falls due no consumer sees it; from then on it is an ordinary message of its key. Its id is what
    * makes a repeated call harmless: a message with this id already scheduled for the key wins, and this one is
    * `Ignored`. An id still queued for the key when it falls due is the same message, so this one is then
-   * discarded, as a repeated enqueue would be.
+   * discarded, as a repeated enqueue would be. With `OnDuplicate.Replace`, this one takes the earlier schedule's
+   * place, content and due time, and once due it replaces a queued copy's content instead of being discarded.
    *
    * @param queue which queue to send to
    * @param message what to send, already written by an encoder
    * @param deliverAfter how long from now it becomes claimable, measured on the service's clock; must be greater
    *                     than zero and within the service's horizon (7 days by default)
+   * @param onDuplicate what it does to a message with the same id already scheduled, and once due queued, for its key
    * @return which schedule it will arrive by, and how long until then; aborts with a [[ServiceError]] when the
    *         call does not land, `Rejected` for a delay the service refuses
    */
-  def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration): IO[ServiceError, Scheduled]
+  def schedule(
+    queue: String,
+    message: Message.Outgoing,
+    deliverAfter: Duration,
+    onDuplicate: OnDuplicate = OnDuplicate.KeepFirst,
+  ): IO[ServiceError, Scheduled]
 
   /**
    * Wait for a key's messages, and claim them.

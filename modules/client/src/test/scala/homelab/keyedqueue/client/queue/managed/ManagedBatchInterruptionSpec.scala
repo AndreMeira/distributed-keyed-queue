@@ -88,10 +88,10 @@ object ManagedBatchInterruptionSpec extends ZIOSpecDefault:
        */
       def settled: UIO[Boolean] = settles.get.map(_ > 0)
 
-      override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration): IO[ServiceError, Scheduled] =
+      override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration, onDuplicate: OnDuplicate): IO[ServiceError, Scheduled] =
         ZIO.succeed(Scheduled.Recorded(deliverAfter))
 
-      override def enqueue(queue: String, message: Message.Outgoing): IO[ServiceError, Enqueued] =
+      override def enqueue(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate): IO[ServiceError, Enqueued] =
         ZIO.succeed(Enqueued(0L))
 
       override def dequeue(queue: String, maxWait: Duration, maxBatch: Int): IO[ServiceError, Dequeued] =

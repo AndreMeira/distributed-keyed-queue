@@ -2,7 +2,7 @@
 title: "What dkq guarantees — the invariants a consumer may rely on"
 type: architecture
 status: current
-updated: 2026-11-14
+updated: 2026-11-28
 tags: [guarantees, invariants, ordering, delivery, scheduling, contract, testing]
 ---
 
@@ -100,11 +100,24 @@ authorised. The one case where two consumers can be running handlers at the same
 one of them to have stalled past its own lease.
 
 **D4. `attempt` counts deliveries of that message.** It starts at 1 and rises on every redelivery, whatever
-the cause. It is the signal to read for "this message keeps failing".
+the cause. It is the signal to read for "this message keeps failing". It is counted per key, so two keys sharing a
+message id count apart, and a replace (D6) starts it again: to its consumer the new content is a new message.
 
 **D5. Enqueueing the same message id twice for one key is one message** — for as long as the first is still
-queued. Once acknowledged, the same id may be sent again and is a new message. This is a defence against a
-producer retry, not a permanent deduplication log.
+queued or in flight. Once acknowledged, the same id may be sent again and is a new message. This is a defence
+against a producer retry, not a permanent deduplication log. It is the default (`on_duplicate` unset, or
+`KEEP_FIRST`); a message may ask to replace the first instead (D6).
+
+**D6. A message sent with `on_duplicate = REPLACE` replaces the one already queued under its id**, for its key:
+- **its content takes the other's place in line**, and its `attempt` starts again (D4);
+- **a copy in flight stays with its consumer**, and that consumer's settle of the id — ack or nack — changes
+  nothing about the message and asks for no backoff: it is about the old content. The claim still ends only once
+  its consumer has settled everything it took, so nobody else works the key meanwhile (E1), and the next claim
+  gets the replacement;
+- **identical content changes nothing**, `sent_at` aside (a client stamps it on every call), so a retry of the same
+  content is still delivered once;
+- **"latest" means the last to arrive**, not the newest version: a late retry of an older content overwrites a
+  newer one. dkq does not read versions.
 
 ## Claims and settling
 
@@ -168,9 +181,11 @@ A message sent with `Schedule` instead of `Enqueue` (see [`scheduling.md`](sched
 added to the store's own clock, so no caller's clock is compared with it.
 
 **S2. After its due time it is an ordinary message of its key.** It takes its place in the key's line when it is
-moved, behind whatever was sent for the key in between, and O1–O4, E1–E5, D1–D5, C1–C7 and R1–R4 apply from
-then on. The first schedule of an id wins (a repeat is answered `scheduled = false`), and an id still queued for
-the key when it falls due is the same message (D5): the scheduled copy is discarded.
+moved, behind whatever was sent for the key in between, and O1–O4, E1–E5, D1–D6, C1–C7 and R1–R4 apply from
+then on. By default the first schedule of an id wins (a repeat is answered `scheduled = false`), and an id still
+queued for the key when it falls due is the same message (D5): the scheduled copy is discarded. A schedule sent
+with `on_duplicate = REPLACE` takes an earlier schedule's place, content and due time (the way to move a
+schedule), and once due replaces a queued copy's content (D6).
 
 **S3. Lateness is bounded.** A scheduled message joins its key's line within one floor plus the slack of its due
 time (about 100 ms at most, and usually on time: see [`scheduling.md`](scheduling.md), "Lateness") while the

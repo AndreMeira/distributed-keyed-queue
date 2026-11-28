@@ -6,10 +6,11 @@
 -- KEYS[4] msgs       list  this key's message ids, producer order, until acknowledged
 -- KEYS[5] payloads   hash  message id -> the message itself
 -- KEYS[6] owned      set   the ids this claim owns and has not settled
--- KEYS[7] attempts   hash  message id -> delivery count
+-- KEYS[7] attempts   hash  this key's message id -> delivery count
 -- KEYS[8] delayed    zset  the partition's: <len(queue)>:<queue><key> -> when that key may be worked again (unix millis)
 -- KEYS[9] wake       stream  one entry per key made claimable
 -- KEYS[10] sequence  string  the counter that scores `ready`
+-- KEYS[11] replaced  set   the ids this claim owns whose content was replaced since it took them (enqueue.lua)
 -- ARGV[1] key
 -- ARGV[2] token      the token handed out by claim.lua
 -- ARGV[3] retryAfter millis; applied when a nack asks to be held back, 0 for immediately
@@ -25,8 +26,8 @@
 -- token has to stay valid across several calls; what stops a settle applying twice is that settling removes
 -- the id from `owned`, and removing it again finds nothing. The counter moves when the claim ENDS, which is
 -- what invalidates a zombie still holding it.
-local ready, claimed, fence, msgs, payloads, owned, attempts, delayed, wake, sequence =
-  KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7], KEYS[8], KEYS[9], KEYS[10]
+local ready, claimed, fence, msgs, payloads, owned, attempts, delayed, wake, sequence, replaced =
+  KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7], KEYS[8], KEYS[9], KEYS[10], KEYS[11]
 local key, token, retryAfter, queue = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3]), ARGV[4]
 
 -- How this key is named in the partition's `delayed`, which every queue of the partition shares (see backoff.lua).
@@ -43,7 +44,12 @@ for i = 5, #ARGV, 2 do
   -- — another key's, or one it invented — removes nothing and is silently ignored, which is also what makes
   -- a retried settle harmless.
   if redis.call('SREM', owned, id) == 1 then
-    if verdict == 'ack' then
+    if redis.call('SREM', replaced, id) == 1 then
+      -- Its content was replaced while this claim held it (D6): what the consumer settles is the old content, so
+      -- the message is left as it is, the replacement in its place for the next claim, and a nack asks for no
+      -- backoff on its account. Only the ownership goes, so the claim still ends once everything it took is
+      -- settled.
+    elseif verdict == 'ack' then
       -- Acknowledged means gone: out of the order, and its payload and delivery count with it.
       redis.call('LREM', msgs, 0, id)
       redis.call('HDEL', payloads, id)
@@ -67,6 +73,7 @@ end
 -- token good for the whole claim and worthless afterwards.
 redis.call('HINCRBY', fence, key, 1)
 redis.call('ZREM', claimed, key)
+redis.call('DEL', replaced)
 
 if redis.call('LLEN', msgs) == 0 then
   return 1   -- nothing left to work; idle is the absence of the key from every structure

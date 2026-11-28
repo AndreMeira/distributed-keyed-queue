@@ -12,6 +12,7 @@ import homelab.keyedqueue.client.queue.model.{
   Message,
   MessageId,
   MessageKey,
+  OnDuplicate,
   Receipt,
   Renewed,
   Scheduled,
@@ -41,11 +42,12 @@ private[client] object QueueCodecs:
    *
    * @param queue which queue it is addressed to
    * @param message what to send
+   * @param onDuplicate what it does to a message with the same id already in its key's backlog
    * @param sentAt when this client is sending it, which the service keeps and never reads
    * @return the `v1.EnqueueRequest`
    */
-  def encode(queue: String, message: Message.Outgoing, sentAt: Instant): v1.EnqueueRequest =
-    v1.EnqueueRequest(queue, Some(proto(message, sentAt)))
+  def encode(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate, sentAt: Instant): v1.EnqueueRequest =
+    v1.EnqueueRequest(queue, Some(proto(message, sentAt)), proto(onDuplicate))
 
   /**
    * A message to be appended after a delay, in the envelope the service expects.
@@ -53,11 +55,23 @@ private[client] object QueueCodecs:
    * @param queue which queue it is addressed to
    * @param message what to send
    * @param deliverAfter how long from now it becomes claimable
+   * @param onDuplicate what it does to a message with the same id already scheduled, and once due queued, for its key
    * @param sentAt when this client is sending it, which the service keeps and never reads
    * @return the `v1.ScheduleRequest`
    */
-  def encode(queue: String, message: Message.Outgoing, deliverAfter: Duration, sentAt: Instant): v1.ScheduleRequest =
-    v1.ScheduleRequest(queue, Some(proto(message, sentAt)), Some(Protos.encode(deliverAfter)))
+  def encode(queue: String, message: Message.Outgoing, deliverAfter: Duration, onDuplicate: OnDuplicate, sentAt: Instant): v1.ScheduleRequest =
+    v1.ScheduleRequest(queue, Some(proto(message, sentAt)), Some(Protos.encode(deliverAfter)), proto(onDuplicate))
+
+  /**
+   * What a message does to a duplicate, as the service reads it.
+   *
+   * @param onDuplicate the caller's choice
+   * @return its protobuf form
+   */
+  private def proto(onDuplicate: OnDuplicate): v1.OnDuplicate =
+    onDuplicate match
+      case OnDuplicate.KeepFirst => v1.OnDuplicate.ON_DUPLICATE_KEEP_FIRST
+      case OnDuplicate.Replace   => v1.OnDuplicate.ON_DUPLICATE_REPLACE
 
   /**
    * Which schedule the message will arrive by.

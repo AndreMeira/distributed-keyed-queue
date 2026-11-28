@@ -2,7 +2,7 @@
 title: "Every request, and what it does to Redis"
 type: learning-material
 status: current
-updated: 2026-11-14
+updated: 2026-11-28
 tags: [redis, walkthrough, keys, lua, claims, debugging]
 ---
 
@@ -14,8 +14,8 @@ what the service promises is [`../architecture/guarantees.md`](../architecture/g
 the middle: the mechanics in motion.
 
 Throughout: queue `orders`, key `k1`, worker `w1`. Names are shortened — every one really carries the
-`{p:0}:v4:q:orders` prefix — partition 0, which on a single server is the only one (a cluster spreads names
-across sixteen), and `v4` the schema version. Empty structures are omitted.
+`{p:0}:v5:q:orders` prefix — partition 0, which on a single server is the only one (a cluster spreads names
+across sixteen), and `v5` the schema version. Empty structures are omitted.
 
 ## Where we start
 
@@ -31,7 +31,7 @@ Three messages for one key, sent in order.
 **`Enqueue(orders, k1, m1)`**
 
 ```
-payloads:k1  {m1: …}          HSETNX — the id is new, so the message is stored
+payloads:k1  {m1: …}          HSET — the id is new, so the message is stored
 msgs:k1      [m1]             appended
 seq          1                INCR: the next place in line
 ready        {k1: 1}          the key was in none of ready/claimed/delayed, so it becomes claimable
@@ -54,7 +54,7 @@ ready        {k1: 1}          same entry, same score: the key is claimable once,
 **`Enqueue(orders, k1, m2)` again** — a producer retry:
 
 ```
-payloads:k1  unchanged        HSETNX finds m2 already there and does nothing
+payloads:k1  unchanged        m2 is already there, so nothing is written (D5)
 msgs:k1      unchanged        so the append is skipped too
 ```
 
@@ -74,7 +74,7 @@ msgs:k1      [m1, m2, m3]             UNCHANGED — claimed messages do not move
 owned:k1     {m1, m2}                 the claim holds the first two
 claimed      {k1: <now+lease>}        the lease, and the record that the key is held
 fence        {k1: 1}                  the token this claim will settle with
-attempts     {m1: 1, m2: 1}           one delivery each
+attempts:k1  {m1: 1, m2: 1}           one delivery each
 ```
 
 This used to be two steps — a blocking move into a per-connection holding list, then a script — and the gap
@@ -103,7 +103,7 @@ has asked for yet is heard as promptly as a busy one.
 owned:k1     {m2}                     m1 is no longer owed
 msgs:k1      [m2, m3]                 m1 leaves the order
 payloads:k1  {m2: …, m3: …}           and its message
-attempts     {m2: 1}                  and its count
+attempts:k1  {m2: 1}                  and its count
 ```
 
 `owned:k1` is not empty, so **the claim is still live**: the fence does not move, the lease stays, the key
@@ -114,7 +114,7 @@ is still nobody else's. The same receipt settles the rest.
 ```
 owned:k1     {}                       nothing is owed any more
 msgs:k1      [m2, m3]                 UNCHANGED — a nack puts nothing back, because nothing moved
-attempts     {m2: 1}                  kept, so the next delivery counts 2
+attempts:k1  {m2: 1}                  kept, so the next delivery counts 2
 fence        {k1: 2}                  the claim is over; the old token is now worthless
 claimed      {}                       lease released
 seq          2                        INCR: a fresh place in line
@@ -175,7 +175,7 @@ claimed      {}                       lease dropped
 ready        {k1: <next>}             …unless `delayed` says the key is still waiting
 msgs:k1      unchanged                nothing to restore: nothing had moved
 payloads:k1  unchanged
-attempts     unchanged                a reclaim IS a delivery that did not finish, and it shows
+attempts:k1  unchanged                a reclaim IS a delivery that did not finish, and it shows
 ```
 
 **Elapsed backoff** — `delayed` says the wait is over (the backoff mover's `backoff.lua`, not the watchdog's):

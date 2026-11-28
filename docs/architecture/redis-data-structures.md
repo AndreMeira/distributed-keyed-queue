@@ -2,7 +2,7 @@
 title: "What dkq keeps in Redis, and what each structure is for"
 type: architecture
 status: current
-updated: 2026-11-18
+updated: 2026-11-28
 tags: [redis, keys, data-structures, lua, claims, ordering, streams]
 ---
 
@@ -19,11 +19,11 @@ from a prefix: `claim.lua` and `sweep.lua` a key's own, `move.lua` and `backoff.
 
 ## The layout
 
-Everything a queue owns is prefixed `{p:<partition>}:v4:q:<queue>`, where the partition is the queue name's
+Everything a queue owns is prefixed `{p:<partition>}:v5:q:<queue>`, where the partition is the queue name's
 hash modulo the partition count (sixteen on a cluster, one on a single server, recorded in the schema marker) and
-decides which cluster slot the queue lives in, and `v4` is the schema version every key carries
-([`../research/schema-versioned-keys.md`](../research/schema-versioned-keys.md)). Five structures belong to
-the queue and three to a key inside it; `wake` and `delayed` belong to the partition and are shared by every
+decides which cluster slot the queue lives in, and `v5` is the schema version every key carries
+([`../research/schema-versioned-keys.md`](../research/schema-versioned-keys.md)). Four structures belong to
+the queue and five to a key inside it; `wake` and `delayed` belong to the partition and are shared by every
 queue in it. `{Q}` below is one queue's prefix, `{W}` its partition's (version included in both). A queue name
 holds no `:` (validation refuses one), so `{Q}` ends where the name does and no queue and key can spell
 another queue's key; a key may hold anything:
@@ -34,14 +34,15 @@ another queue's key; a key may hold anything:
 | `{Q}:seq` | string | the counter that scores `ready` | produce, complete, watchdog, move, backoff |
 | `{Q}:claimed` | zset | key → lease deadline, unix millis | consume, renew, complete, watchdog |
 | `{Q}:fence` | hash | key → claim counter | consume, complete, watchdog |
-| `{Q}:attempts` | hash | **message id** → delivery count | consume, complete |
 | `{W}:delayed` | zset | `<len(queue)>:<queue><key>` → when that key may be worked again, unix millis: the partition's held-back keys | complete, backoff |
 | `{W}:wake` | **stream** | one entry per key made claimable: `kind` `q`, `name` (the queue) and `key`; a move or a backoff release appends one per queue, without `key`. Shared with the lock, whose entries are `kind` `l` | produce, complete, watchdog, move, backoff; the lock's release and trim |
 | `{Q}:msgs:<key>` | list | that key's message ids, producer order | produce, complete, move |
-| `{Q}:payloads:<key>` | hash | message id → the message | produce, complete, move |
+| `{Q}:payloads:<key>` | hash | message id → the message, as `<byte length of content>:<content><stamp>` (below) | produce, complete, move |
+| `{Q}:attempts:<key>` | hash | **message id** → delivery count, per key | consume, complete, produce and move (a replace) |
 | `{Q}:owned:<key>` | set | ids the live claim holds and has not settled | consume, complete, watchdog |
+| `{Q}:replaced:<key>` | set | ids the live claim holds whose content was replaced since it took them (D6); exists only while such a claim lives | produce and move (a replace), complete, consume, watchdog |
 | `{W}:scheduled` | zset | member → when the scheduled message falls due, unix millis | schedule, move |
-| `{W}:scheduled:payloads` | hash | member → the scheduled message, until it is moved | schedule, move |
+| `{W}:scheduled:payloads` | hash | member → the mode (`k` keep, `r` replace; one byte) and the scheduled message, until it is moved | schedule, move |
 
 The last two belong to the partition, like `wake`: one scheduled set for all of its queues. A member names the
 queue, the key and the message id, length-prefixed: `<byte length of queue>:<queue><byte length of key>:<key><id>`.
@@ -51,7 +52,7 @@ queue, the key and the message id, length-prefixed: `<byte length of queue>:<que
 listed.
 
 **One key sits outside every prefix: `dkq:layout:schema`.** A string recording the layout the store was written
-under, `v<schema>.p<partitions>` (`v4.p16` on a cluster), deliberately without a version or a hash tag: it is the
+under, `v<schema>.p<partitions>` (`v5.p16` on a cluster), deliberately without a version or a hash tag: it is the
 fence every version reads. An instance records its layout with `SET NX` when it boots and refuses to start when a
 different one is recorded (`KeyLayout.verify`). See [`redis-cluster.md`](redis-cluster.md).
 
@@ -85,9 +86,24 @@ backlog cheap — `LRANGE msgs 0 n` is ids only, and payloads are fetched only i
 twice; `SREM` answers "did this claim own it, and had it already been settled?" in one operation, which is
 what makes a retried settle harmless.
 
-**`attempts` is keyed by message id, not by key.** A claim may own several messages at once, so "how many
-times has this been delivered" stops being a question about the key. A nacked message keeps its count and
-climbs on redelivery, which is what makes a poison message visible.
+**`attempts` is keyed by message id, one hash per key.** A claim may own several messages at once, so "how many
+times has this been delivered" is a question about the message, not the key; but an id is unique only within its
+key (D5), so the hash is per key. It was one per queue until `v5`, which let two keys sharing an id count each
+other's deliveries. A nacked message keeps its count and climbs on redelivery, which is what makes a poison message
+visible; a replace deletes it, since the new content is a new message to its consumer (D4).
+
+**A message is stored as `<byte length of content>:<content><stamp>`.** `content` is the protobuf message without
+its `sent_at`, and `stamp` a message holding only the `sent_at` (`StoredMessage`). A replace compares content alone:
+a client stamps every call with its own `sent_at`, so a retry of unchanged content would otherwise never compare
+equal, and would be delivered twice. Lua cannot read protobuf, hence the length; reading back parses `content` and
+`stamp` together, since protobuf merges concatenated encodings.
+
+**`replaced` is a set of the ids whose content changed under a live claim.** A replace (D6) writes the new content
+into `payloads` in place, which a copy in flight cannot see: its consumer already has the old one. Without a mark,
+that consumer's ack would `LREM` and `HDEL` the id and delete the replacement with it. With one, `settle.lua` sees the
+id is replaced and only drops the ownership, so the claim still ends when everything it took is settled, and the
+replacement waits in the old one's place for the next claim. The claim's end, a reclaim, and the next claim's start
+each delete the set.
 
 **`claimed` and `delayed` are sorted sets** because both are swept by "everything due before now", which is
 `ZRANGEBYSCORE` — the operation they exist to serve.
@@ -118,9 +134,11 @@ trimmed past.
 
 ## What a message's life touches
 
-**Enqueue** — `HSETNX payloads id`, and if that is new, `RPUSH msgs id` and, when the key is in none of
-`ready`, `claimed` or `delayed`, `ZADD ready <INCR seq> key`. The `HSETNX` is what makes a repeated enqueue
-idempotent: the same id twice for one key is one message, for as long as it is queued. The three membership
+**Enqueue** — `HGET payloads id`. A new id is `HSET`, `RPUSH msgs id`, and, when the key is in none of
+`ready`, `claimed` or `delayed`, `ZADD ready <INCR seq> key`. An id already there is left alone by default, which
+is what makes a repeated enqueue idempotent: the same id twice for one key is one message, for as long as it is
+queued or in flight (D5). Under `REPLACE` it gets the new content (`HSET`), its count is deleted, and, if the live
+claim owns it, it is marked in `replaced` (D6); nothing moves, and identical content (`sent_at` aside) changes nothing. The three membership
 checks are what stop a key being queued while it is being worked — a key in `ready` twice is two consumers
 on one key, which is the one thing this design forbids.
 
@@ -135,10 +153,11 @@ them the claim holds. That is the load-bearing decision here, and three things f
 nothing to put back, a crash has nothing to repair, and producer order cannot be disturbed by the order in
 which a consumer settles.
 
-**Settle** — `settle.lua` checks the token against `fence`, then per named id: `SREM owned` and, if
-acknowledged, `LREM msgs` + `HDEL payloads` + `HDEL attempts`. A nack removes only the ownership, and may
+**Settle** — `settle.lua` checks the token against `fence`, then per named id: `SREM owned` and, if the id is
+in `replaced`, nothing else: the message is the replacement, for the next claim. Otherwise, if acknowledged,
+`LREM msgs` + `HDEL payloads` + `HDEL attempts`. A nack removes only the ownership, and may
 `ZADD delayed GT` to ask the key to wait. When `owned` is empty the claim is over: `fence` advances,
-`claimed` is cleared, and the key goes back to `ready` with a *fresh* score — it has been served, so it
+`claimed` and `replaced` are cleared, and the key goes back to `ready` with a *fresh* score — it has been served, so it
 queues behind everything still waiting — or stays out of it, held by `delayed` or by having nothing left.
 
 **Renew** — `renew.lua` asks two questions per named key and writes only if both hold: the token against
@@ -194,12 +213,12 @@ one script there is no such list and no such moment: **the lease is the only thi
 
 Every name above carries its partition's `{p:<partition>}` hash tag, so a queue's keys — and the wake stream that
 announces them — hash to one cluster slot and a script may touch them all. Only the braces are hashed, so
-the `v4` that follows the tag names the schema without moving anything between slots. `claim.lua` and `sweep.lua`
+the `v5` that follows the tag names the schema without moving anything between slots. `claim.lua` and `sweep.lua`
 build `msgs:<key>`, `payloads:<key>` and `owned:<key>` at runtime from `prefix` rather than receiving them
 in `KEYS` — legal only because the tag guarantees the same slot, and unavoidable for `claim.lua`, which
 does not know which key it has until it pops one. That is why both take `prefix` as an argument. `move.lua` and
 `backoff.lua` go one step further: they serve every queue of the partition, so they build a queue's keys as well,
-from the partition's `…:v4:q:` prefix and the queue their entry names, which no caller could list in `KEYS`
+from the partition's `…:v5:q:` prefix and the queue their entry names, which no caller could list in `KEYS`
 because which queues are due is only known once the script has read its range.
 
 The same rule is what decides where `wake` lives: a stream tagged differently from the keys it announces
@@ -215,7 +234,7 @@ them. See [`redis-cluster.md`](redis-cluster.md).
 What moves between them is [`lock-mechanics.md`](lock-mechanics.md).
 
 The lock API shares the store but none of the queue's structures. Everything it owns is prefixed
-`{p:<partition>}:v4:l`, where the partition is the lock name's hash modulo the partition count, as for a queue —
+`{p:<partition>}:v5:l`, where the partition is the lock name's hash modulo the partition count, as for a queue —
 the queue's tag space, so a lock's keys
 and the stream announcing it hash to one slot and a script may touch them together
 ([`redis-cluster.md`](redis-cluster.md)). `{L}` below is one partition's prefix, and the structures it names
@@ -228,7 +247,7 @@ are shared by every lock in that partition, with the lock's name as a member or 
 | `{L}:fence` | string | one counter for the partition | acquire, grant, try |
 | `{L}:waiting` | zset | lock name → the latest ticket deadline in its waiters list | acquire, grant, abandon, try, trim |
 | `{L}:waiters:<name>` | list | tickets `id:deadline`, arrival order; exists only while someone queues | acquire, grant, abandon, try |
-| `{p:<partition>}:v4:wake` | stream | one entry per lock freed, `kind` `l` and the name | release, trim |
+| `{p:<partition>}:v5:wake` | stream | one entry per lock freed, `kind` `l` and the name | release, trim |
 
 **The fence is one counter per partition, and `tokens` is why it can be.** Fences need only increase per
 lock, which a globally increasing number satisfies a fortiori — while a per-lock counter could never be

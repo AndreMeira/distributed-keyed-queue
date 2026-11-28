@@ -1,7 +1,7 @@
 package homelab.keyedqueue.infrastructure.redis.script
 
 
-import homelab.keyedqueue.domain.model.queue.Message
+import homelab.keyedqueue.domain.model.queue.{ Message, OnDuplicate }
 import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.types.*
@@ -29,7 +29,7 @@ object Codecs {
    * Where a claim comes from and everything it writes, then what the script needs to build the key's own
    * structures and bound the claim.
    *
-   * The key's own structures — `msgs`, `payloads`, `owned` — are absent from the keys: their names depend
+   * The key's own structures — `msgs`, `payloads`, `owned`, `attempts`, `replaced` — are absent from the keys: their names depend
    * on the key the script chooses, and it builds them from the prefix. Legal because all of them share the
    * partition's hash tag, and so its slot.
    */
@@ -39,7 +39,6 @@ object Codecs {
         claim.keys.ready,
         claim.keys.claimed,
         claim.keys.fence,
-        claim.keys.attempts,
       ),
       args = Array(
         Encoder.utf8(claim.keys.prefix),
@@ -49,8 +48,9 @@ object Codecs {
     )
 
   /**
-   * The five structures an append touches, then the key to append under and the message as it will be
-   * stored.
+   * The structures an append or a replace touches, then the key to append under, the message's content and stamp
+   * (the script stores them in the form [[StoredMessage]] describes, and compares content alone), and what it does
+   * to a message with the same id.
    */
   given enqueueInput: LuaScript.Input.Encoder[EnqueueScript.Input] = enqueue =>
     LuaScript.Input(
@@ -62,12 +62,17 @@ object Codecs {
         enqueue.keys.payloads(enqueue.message.key),
         enqueue.keys.wake,
         enqueue.keys.sequence,
+        enqueue.keys.owned(enqueue.message.key),
+        enqueue.keys.attempts(enqueue.message.key),
+        enqueue.keys.replaced(enqueue.message.key),
       ),
       args = Array(
         Encoder.utf8(enqueue.message.key),
         Encoder.utf8(enqueue.message.messageId),
-        StoredMessage.toBytes(enqueue.message).toArray,
+        StoredMessage.content(enqueue.message).toArray,
+        StoredMessage.stamp(enqueue.message).toArray,
         Encoder.utf8(enqueue.keys.queue),
+        mode(enqueue.onDuplicate),
       ),
     )
 
@@ -87,10 +92,11 @@ object Codecs {
         settle.keys.msgs(claim.key),
         settle.keys.payloads(claim.key),
         settle.keys.owned(claim.key),
-        settle.keys.attempts,
+        settle.keys.attempts(claim.key),
         settle.keys.delayed,
         settle.keys.wake,
         settle.keys.sequence,
+        settle.keys.replaced(claim.key),
       ),
       args = (Chunk(
         Encoder.utf8(claim.key),
@@ -125,7 +131,8 @@ object Codecs {
   }
 
   /**
-   * Where a schedule waits, then the message's queue, key and id, the message as stored, and the delay.
+   * Where a schedule waits, then the message's queue, key and id, its content and stamp, the delay, and what it does
+   * to a message with the same id.
    *
    * The member is not sent: the script builds it from the queue, key and id, so only Lua writes or reads one.
    */
@@ -137,8 +144,10 @@ object Codecs {
         Encoder.utf8(submission.queue),
         Encoder.utf8(submission.message.key),
         Encoder.utf8(submission.message.messageId),
-        StoredMessage.toBytes(submission.message).toArray,
+        StoredMessage.content(submission.message).toArray,
+        StoredMessage.stamp(submission.message).toArray,
         Encoder.millisRoundedUp(schedule.scheduled.delay),
+        mode(submission.onDuplicate),
       ),
     )
 
@@ -246,6 +255,17 @@ object Codecs {
         Encoder.utf8(keys.waitersPrefix),
       ),
     )
+
+  /**
+   * What a message does to one with the same id, as `enqueue.lua` and `schedule.lua` read it.
+   *
+   * @param onDuplicate the submission's choice
+   * @return `keep` or `replace`
+   */
+  private def mode(onDuplicate: OnDuplicate): Array[Byte] =
+    onDuplicate match
+      case OnDuplicate.KeepFirst => Encoder.utf8("keep")
+      case OnDuplicate.Replace   => Encoder.utf8("replace")
 
   // -- Decoder
 

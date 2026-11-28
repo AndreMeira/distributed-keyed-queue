@@ -33,7 +33,7 @@ final class QueueInputValidation(config: QueueInputValidation.Config):
    */
   def parse(request: EnqueueRequest): Validated[Submission] =
     Validation
-      .validate(queueName(request.queue), message(request.message))
+      .validate(queueName(request.queue), message(request.message), Validation.succeed(request.onDuplicate))
       .map(Submission.apply)
 
   /**
@@ -45,7 +45,7 @@ final class QueueInputValidation(config: QueueInputValidation.Config):
    */
   def parse(request: ScheduleRequest): Validated[ScheduledSubmission] =
     Validation
-      .validate(queueName(request.queue), message(request.message), delay(request.deliverAfter))
+      .validate(queueName(request.queue), message(request.message), delay(request.deliverAfter), Validation.succeed(request.onDuplicate))
       .map(scheduled)
 
   /**
@@ -162,15 +162,16 @@ final class QueueInputValidation(config: QueueInputValidation.Config):
     else Validation.succeed(asked)
 
   /**
-   * The three parts of a schedule, put together.
+   * The four parts of a schedule, put together.
    *
    * @param queue where it goes
    * @param message what it is
    * @param delay how long until it is due
+   * @param onDuplicate what it does to a message with the same id already scheduled or queued for its key
    * @return the scheduled submission
    */
-  private def scheduled(queue: QueueName, message: Message, delay: Duration): ScheduledSubmission =
-    ScheduledSubmission(Submission(queue, message), delay)
+  private def scheduled(queue: QueueName, message: Message, delay: Duration, onDuplicate: OnDuplicate): ScheduledSubmission =
+    ScheduledSubmission(Submission(queue, message, onDuplicate), delay)
 
   /**
    * How many messages this claim may take.
