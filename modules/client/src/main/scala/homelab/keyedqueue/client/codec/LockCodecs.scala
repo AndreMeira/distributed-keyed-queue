@@ -5,7 +5,8 @@ import com.google.protobuf.duration.Duration as ProtoDuration
 import com.google.protobuf.timestamp.Timestamp
 import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.lock.*
-import homelab.keyedqueue.client.lock.model.{ Acquired, Fence, Hold, Receipt, Refreshed }
+import homelab.keyedqueue.client.lock.model.{ Fence, Hold, Receipt }
+import homelab.keyedqueue.client.lock.response.*
 import homelab.keyedqueue.v1
 import io.grpc.{ Status, StatusException }
 import zio.*
@@ -31,15 +32,24 @@ private[client] object LockCodecs:
    * @return the answer, or `Unreadable` when `acquired` is set without a receipt, a deadline or a lease
    *         span — a grant missing any of the three is one nothing could release, time or renew
    */
-  def decode(response: v1.AcquireResponse): Either[ServiceError, Acquired] =
-    if !response.acquired then Right(Acquired.Unavailable)
+  def decode(response: v1.AcquireResponse): Either[ServiceError, AcquireResponse] =
+    if !response.acquired then Right(AcquireResponse.Unavailable)
     else if response.receipt.isEmpty
     then Left(ServiceError.Unreadable("a grant arrived with no receipt, so nothing could release it"))
     else
       for
         until <- Protos.deadline(response.leaseExpiresAt, "a grant")
         ttl   <- Protos.span(response.leaseTtl, "a grant")
-      yield Acquired.Granted(Hold(Receipt(response.receipt), Fence(response.fence), until, ttl))
+      yield AcquireResponse.Granted(Hold(Receipt(response.receipt), Fence(response.fence), until, ttl))
+
+  /**
+   * Whether giving up a lock applied.
+   *
+   * @param response what the service answered
+   * @return whether it applied; `false` says the hold had already been revoked
+   */
+  def decode(response: v1.ReleaseResponse): ReleaseResponse =
+    ReleaseResponse(response.released)
 
   /**
    * A lease pushed forward, or a hold that is gone.
@@ -47,10 +57,10 @@ private[client] object LockCodecs:
    * @param response what the service answered
    * @return the answer, or `Unreadable` when `renewed` is set without a deadline or a lease span
    */
-  def decode(response: v1.RefreshResponse): Either[ServiceError, Refreshed] =
-    if !response.renewed then Right(Refreshed.Lost)
+  def decode(response: v1.RefreshResponse): Either[ServiceError, RefreshResponse] =
+    if !response.renewed then Right(RefreshResponse.Lost)
     else
       for
         until <- Protos.deadline(response.leaseExpiresAt, "a renewal")
         ttl   <- Protos.span(response.leaseTtl, "a renewal")
-      yield Refreshed.Renewed(until, ttl)
+      yield RefreshResponse.Renewed(until, ttl)

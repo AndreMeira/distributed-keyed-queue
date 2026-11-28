@@ -37,7 +37,7 @@ final class BackoffMover(monitor: Monitor, store: QueueStore, timer: DueTimer, c
    *
    * @return noop, once the release and the request for the next tick are made
    */
-  private def pass: UIO[Unit] = timer.tick *> release
+  private def pass: UIO[Unit] = timer.await *> release
 
   /**
    * One call to the store, and what follows from its answer.

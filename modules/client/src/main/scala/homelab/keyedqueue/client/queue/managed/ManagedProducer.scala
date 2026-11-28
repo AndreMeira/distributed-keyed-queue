@@ -3,9 +3,10 @@ package homelab.keyedqueue.client.queue.managed
 
 import homelab.common.messaging.Producer
 import homelab.keyedqueue.client.ServiceError
-import homelab.keyedqueue.client.queue.{ MessageEncoder, Partition }
 import homelab.keyedqueue.client.queue.QueueClient
 import homelab.keyedqueue.client.queue.model.{ Message, MessageId, MessageKey }
+import homelab.keyedqueue.client.queue.request.EnqueueRequest
+import homelab.keyedqueue.client.queue.{ MessageEncoder, Partition }
 import zio.*
 
 
@@ -36,4 +37,4 @@ final private[queue] class ManagedProducer[A: MessageEncoder as encoder](
    */
   override def emit(value: A): IO[ServiceError, Unit] =
     val message = MessageEncoder.message(partition.messageKey(value), partition.messageId(value), value)
-    client.enqueue(queue, message).unit
+    client.enqueue(EnqueueRequest(queue, message)).unit

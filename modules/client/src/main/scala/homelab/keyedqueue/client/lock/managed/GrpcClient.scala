@@ -5,10 +5,11 @@ import com.google.protobuf.duration.Duration as ProtoDuration
 import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.codec.{ LockCodecs, Protos }
 import homelab.keyedqueue.client.lock.LockClient
-import homelab.keyedqueue.client.lock.model.{ Acquired, Receipt, Refreshed }
+import homelab.keyedqueue.client.lock.request.*
+import homelab.keyedqueue.client.lock.response.*
 import homelab.keyedqueue.v1
 import homelab.keyedqueue.v1.ZioKeyedLockService.KeyedLockClient
-import io.grpc.{ CallOptions, StatusException }
+import io.grpc.CallOptions
 import scalapb.zio_grpc.ClientTransform
 import zio.*
 
@@ -33,45 +34,49 @@ final private[client] class GrpcClient(stub: KeyedLockClient, patience: Duration
   /**
    * One `Acquire` call.
    *
-   * @param name the lock to take
-   * @param ttl how long the hold survives without a refresh
-   * @param maxWait how long to wait for a holder to release
+   * @param request the lock, how long to hold it, and how long to wait for a holder to release
    * @return what the service answered, read as a choice; aborts with the [[ServiceError]] a transport
    *         failure amounts to
    */
-  override def acquire(name: String, ttl: Duration, maxWait: Duration): IO[ServiceError, Acquired] =
-    call(within(maxWait + patience).acquire(v1.AcquireRequest(name, proto(ttl), proto(maxWait)))).map(LockCodecs.decode).absolve
+  override def acquire(request: AcquireRequest): IO[ServiceError, AcquireResponse] = {
+    val encoded = v1.AcquireRequest(request.name, proto(request.ttl), proto(request.maxWait))
+    within(request.maxWait + patience).acquire(encoded).mapError(Protos.failure).map(LockCodecs.decode).absolve
+  }
 
   /**
    * One `TryAcquire` call, which carries no wait for the service to clamp.
    *
-   * @param name the lock to take
-   * @param ttl how long the hold survives without a refresh
+   * @param request the lock, and how long to hold it
    * @return what the service answered, read as a choice; aborts with the [[ServiceError]] a transport
    *         failure amounts to
    */
-  override def tryAcquire(name: String, ttl: Duration): IO[ServiceError, Acquired] =
-    call(within(patience).tryAcquire(v1.TryAcquireRequest(name, proto(ttl)))).map(LockCodecs.decode).absolve
+  override def tryAcquire(request: TryAcquireRequest): IO[ServiceError, AcquireResponse] = {
+    val encoded = v1.TryAcquireRequest(request.name, proto(request.ttl))
+    within(patience).tryAcquire(encoded).mapError(Protos.failure).map(LockCodecs.decode).absolve
+  }
 
   /**
-   * One `Release` call, whose answer needs no reading — `v1.ReleaseResponse` says a boolean and so does the port.
+   * One `Release` call.
    *
-   * @param receipt the handle the grant came with
+   * @param request the handle the grant came with
    * @return whether it applied; aborts with the [[ServiceError]] a transport failure amounts to
    */
-  override def release(receipt: Receipt): IO[ServiceError, Boolean] =
-    call(within(patience).release(v1.ReleaseRequest(receipt))).map(_.released)
+  override def release(request: ReleaseRequest): IO[ServiceError, ReleaseResponse] = {
+    val encoded = v1.ReleaseRequest(request.receipt)
+    within(patience).release(encoded).mapError(Protos.failure).map(LockCodecs.decode)
+  }
 
   /**
    * One `Refresh` call.
    *
-   * @param receipt the handle the grant came with
-   * @param ttl how much longer to hold it, from now
+   * @param request the handle the grant came with, and how much longer to hold it, from now
    * @return what the service answered, read as a choice; aborts with the [[ServiceError]] a transport
    *         failure amounts to
    */
-  override def refresh(receipt: Receipt, ttl: Duration): IO[ServiceError, Refreshed] =
-    call(within(patience).refresh(v1.RefreshRequest(receipt, proto(ttl)))).map(LockCodecs.decode).absolve
+  override def refresh(request: RefreshRequest): IO[ServiceError, RefreshResponse] = {
+    val encoded = v1.RefreshRequest(request.receipt, proto(request.ttl))
+    within(patience).refresh(encoded).mapError(Protos.failure).map(LockCodecs.decode).absolve
+  }
 
   /**
    * The stub, for a call the transport gives up on after a while.
@@ -94,16 +99,6 @@ final private[client] class GrpcClient(stub: KeyedLockClient, patience: Duration
    */
   private def by(deadline: Duration)(options: CallOptions): CallOptions =
     options.withDeadlineAfter(deadline.toMillis, TimeUnit.MILLISECONDS)
-
-  /**
-   * Make one call, reporting a transport failure in this client's terms.
-   *
-   * @param rpc the call to make
-   * @tparam A what it answers with
-   * @return the answer; aborts with the [[ServiceError]] the failure amounts to
-   */
-  private def call[A](rpc: IO[StatusException, A]): IO[ServiceError, A] =
-    rpc.mapError(Protos.failure)
 
   /**
    * A duration as the proto carries it, wrapped as the generated request expects.

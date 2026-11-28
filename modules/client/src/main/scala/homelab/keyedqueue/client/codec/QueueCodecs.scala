@@ -5,20 +5,9 @@ import com.google.protobuf.ByteString
 import com.google.protobuf.timestamp.Timestamp
 import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.queue.*
-import homelab.keyedqueue.client.queue.model.{
-  Claim,
-  Dequeued,
-  Enqueued,
-  Message,
-  MessageId,
-  MessageKey,
-  OnDuplicate,
-  Receipt,
-  Renewed,
-  Scheduled,
-  Settled,
-  Verdict,
-}
+import homelab.keyedqueue.client.queue.model.{ Claim, Message, MessageId, MessageKey, OnDuplicate, Receipt, Verdict }
+import homelab.keyedqueue.client.queue.request.{ EnqueueRequest, ScheduleRequest }
+import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.v1
 import zio.*
 
@@ -40,27 +29,28 @@ private[client] object QueueCodecs:
   /**
    * A message on its way out, in the envelope the service expects.
    *
-   * @param queue which queue it is addressed to
-   * @param message what to send
-   * @param onDuplicate what it does to a message with the same id already in its key's backlog
+   * @param request where it goes, what it is, and what it does to a message with the same id
    * @param sentAt when this client is sending it, which the service keeps and never reads
    * @return the `v1.EnqueueRequest`
    */
-  def encode(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate, sentAt: Instant): v1.EnqueueRequest =
-    v1.EnqueueRequest(queue, Some(proto(message, sentAt)), proto(onDuplicate))
+  def encode(request: EnqueueRequest, sentAt: Instant): v1.EnqueueRequest =
+    v1.EnqueueRequest(request.queue, Some(proto(request.message, sentAt)), proto(request.onDuplicate))
 
   /**
    * A message to be appended after a delay, in the envelope the service expects.
    *
-   * @param queue which queue it is addressed to
-   * @param message what to send
-   * @param deliverAfter how long from now it becomes claimable
-   * @param onDuplicate what it does to a message with the same id already scheduled, and once due queued, for its key
+   * @param request where it goes, what it is, how long until it is due, and what it does to a message with the
+   *                same id
    * @param sentAt when this client is sending it, which the service keeps and never reads
    * @return the `v1.ScheduleRequest`
    */
-  def encode(queue: String, message: Message.Outgoing, deliverAfter: Duration, onDuplicate: OnDuplicate, sentAt: Instant): v1.ScheduleRequest =
-    v1.ScheduleRequest(queue, Some(proto(message, sentAt)), Some(Protos.encode(deliverAfter)), proto(onDuplicate))
+  def encode(request: ScheduleRequest, sentAt: Instant): v1.ScheduleRequest =
+    v1.ScheduleRequest(
+      request.queue,
+      Some(proto(request.message, sentAt)),
+      Some(Protos.encode(request.deliverAfter)),
+      proto(request.onDuplicate),
+    )
 
   /**
    * What a message does to a duplicate, as the service reads it.
@@ -80,7 +70,7 @@ private[client] object QueueCodecs:
    * @return `Recorded` or `Ignored`, with how long until it is due; `Unreadable` when the answer carries no
    *         usable delay
    */
-  def decode(response: v1.ScheduleResponse): Either[ServiceError, Scheduled] =
+  def decode(response: v1.ScheduleResponse): Either[ServiceError, ScheduleResponse] =
     Protos.delay(response.dueIn, "a schedule").map(scheduled(response.scheduled))
 
   /**
@@ -90,8 +80,8 @@ private[client] object QueueCodecs:
    * @param dueIn how long until the schedule it will arrive by is due
    * @return `Recorded` when it was, `Ignored` when an earlier schedule won
    */
-  private def scheduled(recorded: Boolean)(dueIn: Duration): Scheduled =
-    if recorded then Scheduled.Recorded(dueIn) else Scheduled.Ignored(dueIn)
+  private def scheduled(recorded: Boolean)(dueIn: Duration): ScheduleResponse =
+    if recorded then ScheduleResponse.Recorded(dueIn) else ScheduleResponse.Ignored(dueIn)
 
   /**
    * A message as `v1.Message` carries it.
@@ -125,8 +115,8 @@ private[client] object QueueCodecs:
    * @param response what the service answered
    * @return the depth it reported
    */
-  def decode(response: v1.EnqueueResponse): Enqueued =
-    Enqueued(response.keyDepth)
+  def decode(response: v1.EnqueueResponse): EnqueueResponse =
+    EnqueueResponse(response.keyDepth)
 
   /**
    * A claim, or the news that nothing became ready.
@@ -134,9 +124,9 @@ private[client] object QueueCodecs:
    * @param response what the service answered
    * @return the answer, or `Unreadable` when a claim arrived without what owning it needs
    */
-  def decode(response: v1.DequeueResponse): Either[ServiceError, Dequeued] =
+  def decode(response: v1.DequeueResponse): Either[ServiceError, DequeueResponse] =
     response.head match
-      case None       => Right(Dequeued.Idle)
+      case None       => Right(DequeueResponse.Idle)
       case Some(head) =>
         for
           receipt <- claimed(response.receipt)
@@ -144,7 +134,7 @@ private[client] object QueueCodecs:
           rest    <- messages(response.tail)
           until   <- Protos.deadline(response.leaseExpiresAt, "a claim")
           ttl     <- Protos.span(response.leaseTtl, "a claim")
-        yield Dequeued.Claimed(
+        yield DequeueResponse.Claimed(
           Claim(receipt, NonEmptyChunk.fromIterable(first, rest), until, ttl, response.backlogDepth)
         )
 
@@ -154,10 +144,10 @@ private[client] object QueueCodecs:
    * @param response what the service answered
    * @return the answer, or `Unreadable` when it states neither
    */
-  def decode(response: v1.SettleResponse): Either[ServiceError, Settled] =
+  def decode(response: v1.SettleResponse): Either[ServiceError, SettleResponse] =
     response.applied match
-      case v1.Applied.APPLIED_OK    => Right(Settled.Applied)
-      case v1.Applied.APPLIED_STALE => Right(Settled.Stale)
+      case v1.Applied.APPLIED_OK    => Right(SettleResponse.Applied)
+      case v1.Applied.APPLIED_STALE => Right(SettleResponse.Stale)
       case other                    =>
         Left(ServiceError.Unreadable(s"a settle answered ${other.name}, which says nothing about the claim"))
 
@@ -167,11 +157,11 @@ private[client] object QueueCodecs:
    * @param response what the service answered
    * @return the answer, or `Unreadable` when the renewal states no deadline or no span
    */
-  def decode(response: v1.HeartbeatResponse): Either[ServiceError, Renewed] =
+  def decode(response: v1.HeartbeatResponse): Either[ServiceError, HeartbeatResponse] =
     for
       until <- Protos.deadline(response.renewedUntil, "a heartbeat")
       ttl   <- Protos.span(response.leaseTtl, "a heartbeat")
-    yield Renewed(Chunk.fromIterable(response.stale).map(Receipt.apply), until, ttl)
+    yield HeartbeatResponse(Chunk.fromIterable(response.stale).map(Receipt.apply), until, ttl)
 
   /**
    * The receipt a granted claim is owned by.

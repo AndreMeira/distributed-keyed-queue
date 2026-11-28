@@ -1,9 +1,11 @@
 package homelab.keyedqueue.client.lock
 
 
-import homelab.keyedqueue.client.{ Endpoint, ServiceError }
 import homelab.keyedqueue.client.lock.managed.GrpcClient
-import homelab.keyedqueue.client.lock.model.{ Acquired, Hold, Receipt, Refreshed }
+import homelab.keyedqueue.client.lock.model.Hold
+import homelab.keyedqueue.client.lock.request.*
+import homelab.keyedqueue.client.lock.response.*
+import homelab.keyedqueue.client.{ Endpoint, ServiceError }
 import homelab.keyedqueue.v1.ZioKeyedLockService.KeyedLockClient
 import io.grpc.ManagedChannelBuilder
 import scalapb.zio_grpc.ZManagedChannel
@@ -20,44 +22,39 @@ import zio.*
 trait LockClient:
 
   /**
-   * Take the named lock, waiting up to `maxWait` for a holder to release it.
+   * Take the named lock, waiting up to the request's `maxWait` for a holder to release it.
    *
-   * @param name the lock to take
-   * @param ttl how long the hold survives without a refresh
-   * @param maxWait how long to wait for it; the service clamps this to its own ceiling
+   * @param request the lock, how long to hold it, and how long to wait
    * @return the grant, or `Unavailable` when the wait elapsed; aborts with `Rejected` when the request is
    *         malformed, or `Unreachable` when the deployment did not answer
    */
-  def acquire(name: String, ttl: Duration, maxWait: Duration): IO[ServiceError, Acquired]
+  def acquire(request: AcquireRequest): IO[ServiceError, AcquireResponse]
 
   /**
    * Take the named lock only if it is free and unqueued right now.
    *
-   * @param name the lock to take
-   * @param ttl how long the hold survives without a refresh
+   * @param request the lock, and how long to hold it
    * @return the grant, or `Unavailable` when somebody holds it or is already queued for it; aborts with
    *         `Rejected` when the request is malformed, or `Unreachable` when the deployment did not answer
    */
-  def tryAcquire(name: String, ttl: Duration): IO[ServiceError, Acquired]
+  def tryAcquire(request: TryAcquireRequest): IO[ServiceError, AcquireResponse]
 
   /**
    * Give up a lock this caller holds, so a waiter may take it.
    *
-   * @param receipt the handle the grant came with
-   * @return whether it applied; `false` says the hold had already been revoked; aborts with `Rejected`
-   *         when the receipt is not one the service issued
+   * @param request the handle the grant came with
+   * @return whether it applied; aborts with `Rejected` when the receipt is not one the service issued
    */
-  def release(receipt: Receipt): IO[ServiceError, Boolean]
+  def release(request: ReleaseRequest): IO[ServiceError, ReleaseResponse]
 
   /**
    * Push a held lease forward.
    *
-   * @param receipt the handle the grant came with
-   * @param ttl how much longer to hold it, from now
+   * @param request the handle the grant came with, and how much longer to hold it
    * @return the new deadline, or `Lost` when the hold is gone; aborts with `Rejected` when the receipt is
    *         not one the service issued
    */
-  def refresh(receipt: Receipt, ttl: Duration): IO[ServiceError, Refreshed]
+  def refresh(request: RefreshRequest): IO[ServiceError, RefreshResponse]
 
 
 object LockClient:

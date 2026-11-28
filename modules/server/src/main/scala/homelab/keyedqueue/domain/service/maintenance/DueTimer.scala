@@ -33,15 +33,15 @@ final class DueTimer(latch: Ref[TimeLatch], ticks: Queue[Unit], config: DueTimer
    *
    * A request landing between a firing and the swap hits the fired latch and changes nothing; it is covered,
    * because it was made after its write to the store and the tick being emitted comes before the next pass.
+   * The latch bounds the delay itself (`TimeLatch.triggerIn` caps it at `Duration.Infinity`, and never throws).
    *
    * @param delay how long from now, at the latest; one shorter than the floor, negative included, means one floor
    * @return noop
    */
   def triggerIn(delay: Duration): UIO[Unit] =
     for
-      now     <- Clock.instant
       current <- latch.get
-      _       <- current.triggerAt(now.plus(DueTimer.bounded(delay.max(config.floor))))
+      _       <- current.triggerIn(delay.max(config.floor))
     yield ()
 
   /**
@@ -49,7 +49,7 @@ final class DueTimer(latch: Ref[TimeLatch], ticks: Queue[Unit], config: DueTimer
    *
    * @return noop, once the latch has fired since the last tick was taken
    */
-  def tick: UIO[Unit] = ticks.take
+  def await: UIO[Unit] = ticks.take
 
   /**
    * Fire, swap, emit, for ever.
@@ -105,16 +105,3 @@ object DueTimer:
       latch <- Ref.make(first)
       ticks <- Queue.sliding[Unit](1)
     yield DueTimer(latch, ticks, config)
-
-  /**
-   * A delay brought within `[0, 7 days × 1,000]`, far beyond any schedule and far from overflowing an instant
-   * or its milliseconds.
-   *
-   * @param delay the delay asked for
-   * @return it, clamped
-   */
-  private def bounded(delay: Duration): Duration =
-    delay.max(Duration.Zero).min(ceiling)
-
-  /** The longest delay [[bounded]] lets through. */
-  private val ceiling: Duration = 7000.days

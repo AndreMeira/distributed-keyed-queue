@@ -5,7 +5,8 @@ import com.google.protobuf.duration.Duration as ProtoDuration
 import com.google.protobuf.timestamp.Timestamp
 import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.lock.*
-import homelab.keyedqueue.client.lock.model.{ Acquired, Fence, Hold, Receipt, Refreshed }
+import homelab.keyedqueue.client.lock.model.{ Fence, Hold, Receipt }
+import homelab.keyedqueue.client.lock.response.*
 import homelab.keyedqueue.v1
 import io.grpc.Status
 import zio.*
@@ -30,11 +31,11 @@ object LockCodecsSpec extends ZIOSpecDefault:
         LockCodecs
           .decode(response)
           .map: answer =>
-            assertTrue(answer == Acquired.Granted(Hold(Receipt("handle"), Fence(7L), moment, 30.seconds)))
+            assertTrue(answer == AcquireResponse.Granted(Hold(Receipt("handle"), Fence(7L), moment, 30.seconds)))
       },
       test("not acquired is an answer, and the other fields are not read") {
         val response = v1.AcquireResponse(acquired = false, "", 0L, None, None)
-        assertTrue(LockCodecs.decode(response) == Right(Acquired.Unavailable))
+        assertTrue(LockCodecs.decode(response) == Right(AcquireResponse.Unavailable))
       },
       test("a grant with no receipt is refused: nothing could release or renew it") {
         val response = v1.AcquireResponse(acquired = true, "", 7L, Some(until), Some(span))
@@ -69,11 +70,11 @@ object LockCodecsSpec extends ZIOSpecDefault:
       test("a renewal carries the new deadline and the lease it was granted for") {
         assertTrue(
           LockCodecs.decode(v1.RefreshResponse(renewed = true, Some(until), Some(span))) ==
-            Right(Refreshed.Renewed(moment, 30.seconds))
+            Right(RefreshResponse.Renewed(moment, 30.seconds))
         )
       },
       test("a lost hold is an answer") {
-        assertTrue(LockCodecs.decode(v1.RefreshResponse(renewed = false, None, None)) == Right(Refreshed.Lost))
+        assertTrue(LockCodecs.decode(v1.RefreshResponse(renewed = false, None, None)) == Right(RefreshResponse.Lost))
       },
       test("a renewal with no deadline is refused") {
         assertTrue(LockCodecs.decode(v1.RefreshResponse(renewed = true, None, Some(span))).isLeft)

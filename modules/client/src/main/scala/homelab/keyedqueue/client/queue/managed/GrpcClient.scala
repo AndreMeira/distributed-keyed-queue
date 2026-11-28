@@ -4,7 +4,8 @@ package homelab.keyedqueue.client.queue.managed
 import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.codec.{ Protos, QueueCodecs }
 import homelab.keyedqueue.client.queue.QueueClient
-import homelab.keyedqueue.client.queue.model.*
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.v1
 import homelab.keyedqueue.v1.ZioKeyedQueueService.KeyedQueueClient
 import io.grpc.{ CallOptions, StatusException }
@@ -32,78 +33,72 @@ final private[client] class GrpcClient(stub: KeyedQueueClient, patience: Duratio
   /**
    * One `Enqueue` call, stamped with the moment it was sent.
    *
-   * @param queue which queue to send to
-   * @param message what to send
-   * @param onDuplicate what it does to a message with the same id already in its key's backlog
+   * @param request where it goes, what it is, and what it does to a message with the same id
    * @return how deep the key is now; aborts with the [[ServiceError]] a transport failure amounts to
    */
-  override def enqueue(queue: String, message: Message.Outgoing, onDuplicate: OnDuplicate): IO[ServiceError, Enqueued] =
+  override def enqueue(request: EnqueueRequest): IO[ServiceError, EnqueueResponse] =
     for
       now    <- Clock.instant
-      answer <- call(within(patience).enqueue(QueueCodecs.encode(queue, message, onDuplicate, now)))
+      encoded = QueueCodecs.encode(request, now)
+      answer <- call(within(patience).enqueue(encoded))
     yield QueueCodecs.decode(answer)
 
   /**
    * One `Schedule` call, stamped with the moment it was sent.
    *
-   * @param queue which queue to send to
-   * @param message what to send
-   * @param deliverAfter how long from now it becomes claimable
-   * @param onDuplicate what it does to a message with the same id already scheduled, and once due queued, for its key
+   * @param request where it goes, what it is, how long until it is due, and what it does to a message with the
+   *                same id
    * @return which schedule it will arrive by; aborts with the [[ServiceError]] a transport failure amounts to,
    *         or `Unreadable` when the answer carries no usable delay
    */
-  override def schedule(queue: String, message: Message.Outgoing, deliverAfter: Duration, onDuplicate: OnDuplicate): IO[ServiceError, Scheduled] =
+  override def schedule(request: ScheduleRequest): IO[ServiceError, ScheduleResponse] =
     for
       now    <- Clock.instant
-      answer <- call(within(patience).schedule(QueueCodecs.encode(queue, message, deliverAfter, onDuplicate, now)))
+      encoded = QueueCodecs.encode(request, now)
+      answer <- call(within(patience).schedule(encoded))
       read   <- ZIO.fromEither(QueueCodecs.decode(answer))
     yield read
 
   /**
    * One `Dequeue` call, which blocks on the service until work arrives or the wait elapses.
    *
-   * @param queue which queue to take from
-   * @param maxWait how long to block
-   * @param maxBatch the most messages to claim at once
+   * @param request which queue, how long to block, and the most messages to claim at once
    * @return the claim, or that nothing became ready; aborts with the [[ServiceError]] a transport failure
    *         amounts to
    */
-  override def dequeue(queue: String, maxWait: Duration, maxBatch: Int): IO[ServiceError, Dequeued] =
-    call(within(maxWait + patience).dequeue(v1.DequeueRequest(queue, Some(Protos.encode(maxWait)), maxBatch)))
-      .map(QueueCodecs.decode)
-      .absolve
+  override def dequeue(request: DequeueRequest): IO[ServiceError, DequeueResponse] =
+    for
+      encoded = v1.DequeueRequest(request.queue, Some(Protos.encode(request.maxWait)), request.maxBatch)
+      answer <- call(within(request.maxWait + patience).dequeue(encoded))
+      read   <- ZIO.fromEither(QueueCodecs.decode(answer))
+    yield read
 
   /**
    * One `Settle` call, naming some or all of a claim's messages.
    *
-   * @param receipt the handle the claim came with
-   * @param verdicts what became of each message named
-   * @param retryAfter how long the key should wait before anything failed here is delivered again
+   * @param request the claim, what became of each message named, and how long a failure holds the key back
    * @return whether it applied; aborts with the [[ServiceError]] a transport failure amounts to
    */
-  override def settle(
-    receipt: Receipt,
-    verdicts: Chunk[Verdict],
-    retryAfter: Duration,
-  ): IO[ServiceError, Settled] =
-    call(
-      within(patience).settle(v1.SettleRequest(receipt, Some(Protos.encode(retryAfter)), verdicts.map(QueueCodecs.encode)))
-    )
-      .map(QueueCodecs.decode)
-      .absolve
+  override def settle(request: SettleRequest): IO[ServiceError, SettleResponse] =
+    for
+      encoded = v1.SettleRequest(request.receipt, Some(Protos.encode(request.retryAfter)), request.verdicts.map(QueueCodecs.encode))
+      answer <- call(within(patience).settle(encoded))
+      read   <- ZIO.fromEither(QueueCodecs.decode(answer))
+    yield read
 
   /**
    * One `Heartbeat` call, renewing everything this consumer holds at once.
    *
-   * @param receipts everything it believes it holds
+   * @param request everything it believes it holds
    * @return the new deadline and what it no longer holds; aborts with the [[ServiceError]] a transport
    *         failure amounts to
    */
-  override def heartbeat(receipts: Chunk[Receipt]): IO[ServiceError, Renewed] =
-    call(within(patience).heartbeat(v1.HeartbeatRequest(receipts)))
-      .map(QueueCodecs.decode)
-      .absolve
+  override def heartbeat(request: HeartbeatRequest): IO[ServiceError, HeartbeatResponse] =
+    for
+      encoded = v1.HeartbeatRequest(request.receipts)
+      answer <- call(within(patience).heartbeat(encoded))
+      read   <- ZIO.fromEither(QueueCodecs.decode(answer))
+    yield read
 
   /**
    * The stub, for a call the transport gives up on after a while.

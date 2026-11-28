@@ -15,7 +15,11 @@ import java.time.Instant
  * @param message the message, as it arrived
  * @param onDuplicate what it does to a message with the same id already in its key's backlog
  */
-final case class EnqueueRequest(queue: String, message: EnqueueRequest.Message, onDuplicate: OnDuplicate = OnDuplicate.KeepFirst)
+final case class EnqueueRequest(
+  queue: String,
+  message: EnqueueRequest.Message,
+  onDuplicate: OnDuplicate,
+)
 
 
 object EnqueueRequest:

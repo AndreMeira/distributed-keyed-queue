@@ -2,7 +2,7 @@
 title: "Taking a lock with the client"
 type: learning-material
 status: current
-updated: 2026-09-20
+updated: 2026-11-28
 tags: [client, lock, lease, fence, zio]
 ---
 
@@ -79,13 +79,13 @@ The managed form hides the fencing token, because most callers never stamp a wri
 writing to a resource that checks fences drops a layer:
 
 ```scala
-taken <- client.acquire("the-key", ttl = 30.seconds, maxWait = 5.seconds)
+taken <- client.acquire(AcquireRequest("the-key", ttl = 30.seconds, maxWait = 5.seconds))
 _     <- taken match
-           case Acquired.Unavailable   => ZIO.unit
-           case Acquired.Granted(hold) =>
+           case AcquireResponse.Unavailable   => ZIO.unit
+           case AcquireResponse.Granted(hold) =>
              writeStampedWith(hold.fence)
-               *> client.refresh(hold.receipt, 30.seconds)
-               *> client.release(hold.receipt)
+               *> client.refresh(RefreshRequest(hold.receipt, 30.seconds))
+               *> client.release(ReleaseRequest(hold.receipt))
 ```
 
 `hold.fence` rises with every grant of that lock. A resource that rejects a write carrying a stale one is

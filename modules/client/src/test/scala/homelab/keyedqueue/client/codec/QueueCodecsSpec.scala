@@ -6,20 +6,9 @@ import com.google.protobuf.duration.Duration as ProtoDuration
 import com.google.protobuf.timestamp.Timestamp
 import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.queue.*
-import homelab.keyedqueue.client.queue.model.{
-  Claim,
-  Dequeued,
-  Enqueued,
-  Message,
-  MessageId,
-  MessageKey,
-  OnDuplicate,
-  Receipt,
-  Renewed,
-  Scheduled,
-  Settled,
-  Verdict,
-}
+import homelab.keyedqueue.client.queue.model.{ Claim, Message, MessageId, MessageKey, OnDuplicate, Receipt, Verdict }
+import homelab.keyedqueue.client.queue.request.{ EnqueueRequest, ScheduleRequest }
+import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.v1
 import zio.*
 import zio.test.*
@@ -41,14 +30,17 @@ object QueueCodecsSpec extends ZIOSpecDefault:
       test("what a message does to a duplicate goes out with it, for an enqueue and a schedule alike") {
         val outgoing = Message.Outgoing(MessageKey("k1"), MessageId("m1"), "order.v2", "application/json", Chunk(1.toByte))
         assertTrue(
-          QueueCodecs.encode("orders", outgoing, OnDuplicate.Replace, moment).onDuplicate == v1.OnDuplicate.ON_DUPLICATE_REPLACE,
-          QueueCodecs.encode("orders", outgoing, OnDuplicate.KeepFirst, moment).onDuplicate == v1.OnDuplicate.ON_DUPLICATE_KEEP_FIRST,
-          QueueCodecs.encode("orders", outgoing, 1.second, OnDuplicate.Replace, moment).onDuplicate == v1.OnDuplicate.ON_DUPLICATE_REPLACE,
+          QueueCodecs.encode(EnqueueRequest("orders", outgoing, OnDuplicate.Replace), moment).onDuplicate == v1.OnDuplicate.ON_DUPLICATE_REPLACE,
+          QueueCodecs.encode(EnqueueRequest("orders", outgoing, OnDuplicate.KeepFirst), moment).onDuplicate == v1.OnDuplicate.ON_DUPLICATE_KEEP_FIRST,
+          QueueCodecs.encode(
+            ScheduleRequest("orders", outgoing, 1.second, OnDuplicate.Replace),
+            moment,
+          ).onDuplicate == v1.OnDuplicate.ON_DUPLICATE_REPLACE,
         )
       },
       test("a message goes out as an envelope around bytes, stamped with the moment it was sent") {
         val outgoing = Message.Outgoing(MessageKey("k1"), MessageId("m1"), "order.v2", "application/json", Chunk(1.toByte))
-        val request  = QueueCodecs.encode("orders", outgoing, OnDuplicate.KeepFirst, moment)
+        val request  = QueueCodecs.encode(EnqueueRequest("orders", outgoing, OnDuplicate.KeepFirst), moment)
         assertTrue(
           request.queue == "orders",
           request.message.map(_.key).contains("k1"),
@@ -60,29 +52,31 @@ object QueueCodecsSpec extends ZIOSpecDefault:
         )
       },
       test("the depth comes back as the service counted it") {
-        assertTrue(QueueCodecs.decode(v1.EnqueueResponse(7L)) == Enqueued(7L))
+        assertTrue(QueueCodecs.decode(v1.EnqueueResponse(7L)) == EnqueueResponse(7L))
       },
     ),
     suite("schedule")(
       test("a schedule goes out as the enqueue's envelope, with the delay beside it") {
         val outgoing = Message.Outgoing(MessageKey("k1"), MessageId("m1"), "order.v2", "application/json", Chunk(1.toByte))
-        val request  = QueueCodecs.encode("orders", outgoing, 90.seconds, OnDuplicate.KeepFirst, moment)
+        val request  = QueueCodecs.encode(ScheduleRequest("orders", outgoing, 90.seconds, OnDuplicate.KeepFirst), moment)
         assertTrue(
           request.queue == "orders",
-          request.message == QueueCodecs.encode("orders", outgoing, OnDuplicate.KeepFirst, moment).message,
+          request.message == QueueCodecs.encode(EnqueueRequest("orders", outgoing, OnDuplicate.KeepFirst), moment).message,
           request.deliverAfter.contains(ProtoDuration(seconds = 90)),
         )
       },
       test("a recorded schedule and an ignored one read as what they are, with their delay") {
         assertTrue(
           QueueCodecs.decode(v1.ScheduleResponse(scheduled = true, Some(ProtoDuration(seconds = 5)))) ==
-            Right(Scheduled.Recorded(5.seconds)),
+            Right(ScheduleResponse.Recorded(5.seconds)),
           QueueCodecs.decode(v1.ScheduleResponse(scheduled = false, Some(ProtoDuration(seconds = 2)))) ==
-            Right(Scheduled.Ignored(2.seconds)),
+            Right(ScheduleResponse.Ignored(2.seconds)),
         )
       },
       test("a delay of zero is one: an earlier schedule may already be due") {
-        assertTrue(QueueCodecs.decode(v1.ScheduleResponse(scheduled = false, Some(ProtoDuration()))) == Right(Scheduled.Ignored(Duration.Zero)))
+        assertTrue(
+          QueueCodecs.decode(v1.ScheduleResponse(scheduled = false, Some(ProtoDuration()))) == Right(ScheduleResponse.Ignored(Duration.Zero))
+        )
       },
       test("an answer with no delay, or a negative one, is unreadable rather than guessed") {
         assertTrue(
@@ -93,7 +87,7 @@ object QueueCodecsSpec extends ZIOSpecDefault:
     ),
     suite("dequeue")(
       test("no head is an idle queue, which is an answer rather than an error") {
-        assertTrue(QueueCodecs.decode(claimed(head = None)) == Right(Dequeued.Idle))
+        assertTrue(QueueCodecs.decode(claimed(head = None)) == Right(DequeueResponse.Idle))
       },
       test("a claim carries its receipt, its batch in order, and the lease it runs under") {
         val response = claimed(Some(delivery("m1", "first")), Seq(delivery("m2", "second", attempt = 3)))
@@ -142,8 +136,8 @@ object QueueCodecsSpec extends ZIOSpecDefault:
     suite("settle")(
       test("applied and stale are both answers") {
         assertTrue(
-          QueueCodecs.decode(v1.SettleResponse(v1.Applied.APPLIED_OK)) == Right(Settled.Applied),
-          QueueCodecs.decode(v1.SettleResponse(v1.Applied.APPLIED_STALE)) == Right(Settled.Stale),
+          QueueCodecs.decode(v1.SettleResponse(v1.Applied.APPLIED_OK)) == Right(SettleResponse.Applied),
+          QueueCodecs.decode(v1.SettleResponse(v1.Applied.APPLIED_STALE)) == Right(SettleResponse.Stale),
         )
       },
       test("an unspecified outcome says nothing about the claim, so it is refused") {
@@ -163,7 +157,7 @@ object QueueCodecsSpec extends ZIOSpecDefault:
         val response = v1.HeartbeatResponse(Seq("gone-1", "gone-2"), Some(stamp), Some(span))
         assertTrue(
           QueueCodecs.decode(response) ==
-            Right(Renewed(Chunk(Receipt("gone-1"), Receipt("gone-2")), moment, 30.seconds))
+            Right(HeartbeatResponse(Chunk(Receipt("gone-1"), Receipt("gone-2")), moment, 30.seconds))
         )
       },
       test("a renewal with no span is refused: the next beat would have nothing to time itself by") {
@@ -191,10 +185,10 @@ object QueueCodecsSpec extends ZIOSpecDefault:
     def claimOf(response: v1.DequeueResponse): Option[Claim] =
       QueueCodecs.decode(response).toOption.flatMap(granted)
 
-    def granted(dequeued: Dequeued): Option[Claim] =
+    def granted(dequeued: DequeueResponse): Option[Claim] =
       dequeued match
-        case Dequeued.Claimed(claim) => Some(claim)
-        case Dequeued.Idle           => None
+        case DequeueResponse.Claimed(claim) => Some(claim)
+        case DequeueResponse.Idle           => None
 
     def unreadable(error: ServiceError): Boolean =
       error match

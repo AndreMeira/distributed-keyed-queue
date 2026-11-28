@@ -1,6 +1,7 @@
-package homelab.keyedqueue.client.queue.model
+package homelab.keyedqueue.client.queue.response
 
 
+import homelab.keyedqueue.client.queue.model.Receipt
 import zio.{ Chunk, Duration }
 
 import java.time.Instant
@@ -14,4 +15,4 @@ import java.time.Instant
  * @param renewedUntil the new deadline for everything else, on the service's clock
  * @param leaseTtl how long that renewal runs, which is what the next beat is timed by
  */
-final case class Renewed(stale: Chunk[Receipt], renewedUntil: Instant, leaseTtl: Duration)
+final case class HeartbeatResponse(stale: Chunk[Receipt], renewedUntil: Instant, leaseTtl: Duration)

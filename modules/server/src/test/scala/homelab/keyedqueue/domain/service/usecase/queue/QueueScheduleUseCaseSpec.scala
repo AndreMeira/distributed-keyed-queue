@@ -3,7 +3,7 @@ package homelab.keyedqueue.domain.service.usecase.queue
 
 import homelab.common.error.ValidationError
 import homelab.keyedqueue.SpecHelper.Helper
-import homelab.keyedqueue.domain.model.queue.ScheduledSubmission
+import homelab.keyedqueue.domain.model.queue.{ OnDuplicate, ScheduledSubmission }
 import homelab.keyedqueue.domain.request.queue.ScheduleRequest
 import homelab.keyedqueue.domain.response.queue.ScheduleResponse
 import homelab.keyedqueue.domain.service.maintenance.{ DueTimer, MaintenanceSpecSupport, Watchdog }
@@ -23,7 +23,7 @@ object QueueScheduleUseCaseSpec extends ZIOSpecDefault:
     test("a schedule is recorded, and answered with its due time") {
       for
         fixture  <- setUp
-        response <- fixture.schedule(ScheduleRequest("jobs", Helper.requestMessage("k1"), 10.seconds))
+        response <- fixture.schedule(ScheduleRequest("jobs", Helper.requestMessage("k1"), 10.seconds, OnDuplicate.KeepFirst))
         recorded <- fixture.store.scheduled
       yield assertTrue(
         response == ScheduleResponse(scheduled = true, dueIn = 10.seconds),
@@ -33,7 +33,7 @@ object QueueScheduleUseCaseSpec extends ZIOSpecDefault:
     test("a schedule with something wrong is refused, every problem named, and nothing is recorded") {
       for
         fixture  <- setUp
-        refused  <- fixture.schedule(ScheduleRequest("", Helper.requestMessage("k1"), Duration.Zero)).flip
+        refused  <- fixture.schedule(ScheduleRequest("", Helper.requestMessage("k1"), Duration.Zero, OnDuplicate.KeepFirst)).flip
         recorded <- fixture.store.scheduled
       yield assertTrue(
         refused match
@@ -47,10 +47,10 @@ object QueueScheduleUseCaseSpec extends ZIOSpecDefault:
       for
         fixture <- setUp
         _       <- fixture.timer.run.fork
-        boot    <- fixture.timer.tick.fork
+        boot    <- fixture.timer.await.fork
         _       <- MaintenanceSpecSupport.done(boot, "the boot tick")
-        _       <- fixture.schedule(ScheduleRequest("jobs", Helper.requestMessage("k1"), 10.seconds))
-        tick    <- fixture.timer.tick.fork
+        _       <- fixture.schedule(ScheduleRequest("jobs", Helper.requestMessage("k1"), 10.seconds, OnDuplicate.KeepFirst))
+        tick    <- fixture.timer.await.fork
         _       <- TestClock.adjust(9.seconds)
         early   <- tick.poll
         _       <- TestClock.adjust(1.second)
@@ -63,16 +63,16 @@ object QueueScheduleUseCaseSpec extends ZIOSpecDefault:
       for
         fixture <- setUp
         _       <- fixture.timer.run.fork
-        boot    <- fixture.timer.tick.fork
+        boot    <- fixture.timer.await.fork
         _       <- MaintenanceSpecSupport.done(boot, "the boot tick")
         release <- Promise.make[Nothing, Unit]
         _       <- fixture.store.holdWritesUntil(release)
-        call    <- fixture.schedule(ScheduleRequest("jobs", Helper.requestMessage("k1"), 10.seconds)).fork
+        call    <- fixture.schedule(ScheduleRequest("jobs", Helper.requestMessage("k1"), 10.seconds, OnDuplicate.KeepFirst)).fork
         _       <- recordedWithin(fixture.store, MaintenanceSpecSupport.patience)
         _       <- TestClock.adjust(500.millis)
         _       <- release.succeed(())
         _       <- MaintenanceSpecSupport.done(call, "the schedule")
-        tick    <- fixture.timer.tick.fork
+        tick    <- fixture.timer.await.fork
         _       <- TestClock.adjust(9500.millis)
         _       <- MaintenanceSpecSupport.done(tick, "the tick at 10 s from the call")
       yield assertCompletes
@@ -83,16 +83,16 @@ object QueueScheduleUseCaseSpec extends ZIOSpecDefault:
       for
         fixture <- setUp
         _       <- fixture.timer.run.fork
-        boot    <- fixture.timer.tick.fork
+        boot    <- fixture.timer.await.fork
         _       <- MaintenanceSpecSupport.done(boot, "the boot tick")
         release <- Promise.make[Nothing, Unit]
         _       <- fixture.store.holdWritesUntil(release)
-        call    <- fixture.schedule(ScheduleRequest("jobs", Helper.requestMessage("k1"), 10.seconds)).fork
+        call    <- fixture.schedule(ScheduleRequest("jobs", Helper.requestMessage("k1"), 10.seconds, OnDuplicate.KeepFirst)).fork
         _       <- recordedWithin(fixture.store, MaintenanceSpecSupport.patience)
         cancel  <- call.interrupt.fork
         _       <- release.succeed(())
         _       <- MaintenanceSpecSupport.done(cancel, "the cancellation")
-        tick    <- fixture.timer.tick.fork
+        tick    <- fixture.timer.await.fork
         _       <- TestClock.adjust(10.seconds)
         _       <- MaintenanceSpecSupport.done(tick, "the tick for the recorded schedule")
       yield assertCompletes

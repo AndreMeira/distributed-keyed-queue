@@ -4,7 +4,7 @@ package homelab.keyedqueue.infrastructure.redis
 import homelab.common.error.ApplicationError
 import homelab.keyedqueue.SpecHelper
 import homelab.keyedqueue.SpecHelper.Helper
-import homelab.keyedqueue.domain.model.queue.{ ScheduledSubmission, Submission }
+import homelab.keyedqueue.domain.model.queue.{ OnDuplicate, ScheduledSubmission, Submission }
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.types.*
 import homelab.keyedqueue.infrastructure.redis.keys.KeyLayout
@@ -77,7 +77,7 @@ object RedisQueueStoreScheduleSpec extends ZIOSpecDefault:
           store   <- ZIO.service[QueueStore]
           queue    = QueueName("schedule-discard")
           key      = MessageKey("k1")
-          _       <- store.enqueue(Submission(queue, Helper.message(key, "m1")))
+          _       <- store.enqueue(Submission(queue, Helper.message(key, "m1"), OnDuplicate.KeepFirst))
           _       <- store.schedule(scheduled(queue, key, "m1", 100.millis))
           _       <- ZIO.sleep(200.millis)
           moved   <- store.moveDue(limit)
@@ -110,7 +110,7 @@ object RedisQueueStoreScheduleSpec extends ZIOSpecDefault:
           store  <- ZIO.service[QueueStore]
           queue   = QueueName("schedule-behind-claim")
           key     = MessageKey("k1")
-          _      <- store.enqueue(Submission(queue, Helper.message(key, "m1")))
+          _      <- store.enqueue(Submission(queue, Helper.message(key, "m1"), OnDuplicate.KeepFirst))
           held   <- store.attemptClaim(queue, 1)
           _      <- store.schedule(scheduled(queue, key, "m2", 100.millis))
           _      <- ZIO.sleep(200.millis)
@@ -182,7 +182,7 @@ object RedisQueueStoreScheduleSpec extends ZIOSpecDefault:
      * @return the scheduled submission
      */
     def scheduled(queue: QueueName, key: MessageKey, id: String, delay: Duration): ScheduledSubmission =
-      ScheduledSubmission(Submission(queue, Helper.message(key, id)), delay)
+      ScheduledSubmission(Submission(queue, Helper.message(key, id), OnDuplicate.KeepFirst), delay)
 
     /**
      * Schedule one message for `key`, due shortly.

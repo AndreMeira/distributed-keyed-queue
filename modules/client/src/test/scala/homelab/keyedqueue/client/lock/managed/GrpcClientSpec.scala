@@ -3,9 +3,11 @@ package homelab.keyedqueue.client.lock.managed
 
 import com.google.protobuf.duration.Duration as ProtoDuration
 import com.google.protobuf.timestamp.Timestamp
-import homelab.keyedqueue.client.lock.LockClient
 import homelab.keyedqueue.client.ServiceError
-import homelab.keyedqueue.client.lock.model.{ Acquired, Fence, Hold, Receipt, Refreshed }
+import homelab.keyedqueue.client.lock.LockClient
+import homelab.keyedqueue.client.lock.model.{ Fence, Hold, Receipt }
+import homelab.keyedqueue.client.lock.request.*
+import homelab.keyedqueue.client.lock.response.*
 import homelab.keyedqueue.v1
 import homelab.keyedqueue.v1.ZioKeyedLockService.KeyedLock
 import io.grpc.inprocess.{ InProcessChannelBuilder, InProcessServerBuilder }
@@ -32,41 +34,41 @@ object GrpcClientSpec extends ZIOSpecDefault:
       for
         seen   <- Ref.make(Chunk.empty[Any])
         client <- served(Recording(seen))
-        answer <- client.acquire("the-key", ttl = 30.seconds, maxWait = 5.seconds)
+        answer <- client.acquire(AcquireRequest("the-key", ttl = 30.seconds, maxWait = 5.seconds))
         sent   <- seen.get
       yield assertTrue(
         sent == Chunk(v1.AcquireRequest("the-key", Some(ProtoDuration(30L, 0)), Some(ProtoDuration(5L, 0)))),
-        answer == Acquired.Granted(Hold(Receipt("receipt"), Fence(7L), moment, 30.seconds)),
+        answer == AcquireResponse.Granted(Hold(Receipt("receipt"), Fence(7L), moment, 30.seconds)),
       )
     },
     test("a try-acquire carries the name and the ttl, and no wait at all") {
       for
         seen   <- Ref.make(Chunk.empty[Any])
         client <- served(Recording(seen))
-        answer <- client.tryAcquire("the-key", ttl = 30.seconds)
+        answer <- client.tryAcquire(TryAcquireRequest("the-key", ttl = 30.seconds))
         sent   <- seen.get
       yield assertTrue(
         sent == Chunk(v1.TryAcquireRequest("the-key", Some(ProtoDuration(30L, 0)))),
-        answer == Acquired.Granted(Hold(Receipt("receipt"), Fence(7L), moment, 30.seconds)),
+        answer == AcquireResponse.Granted(Hold(Receipt("receipt"), Fence(7L), moment, 30.seconds)),
       )
     },
     test("a release names the receipt and answers whether it applied") {
       for
         seen    <- Ref.make(Chunk.empty[Any])
         client  <- served(Recording(seen))
-        applied <- client.release(Receipt("a-receipt"))
+        applied <- client.release(ReleaseRequest(Receipt("a-receipt")))
         sent    <- seen.get
-      yield assertTrue(sent == Chunk(v1.ReleaseRequest("a-receipt")), applied)
+      yield assertTrue(sent == Chunk(v1.ReleaseRequest("a-receipt")), applied.released)
     },
     test("a refresh names the receipt and the span, and the renewal reads back with its lease") {
       for
         seen   <- Ref.make(Chunk.empty[Any])
         client <- served(Recording(seen))
-        answer <- client.refresh(Receipt("a-receipt"), ttl = 30.seconds)
+        answer <- client.refresh(RefreshRequest(Receipt("a-receipt"), ttl = 30.seconds))
         sent   <- seen.get
       yield assertTrue(
         sent == Chunk(v1.RefreshRequest("a-receipt", Some(ProtoDuration(30L, 0)))),
-        answer == Refreshed.Renewed(moment, 30.seconds),
+        answer == RefreshResponse.Renewed(moment, 30.seconds),
       )
     },
     test("a malformed request comes back as the caller's to fix, carrying what the service said") {
@@ -133,8 +135,8 @@ object GrpcClientSpec extends ZIOSpecDefault:
      * @param status what every call comes back with
      * @return what the client made of a refused acquire
      */
-    def refusedBy(status: Status): ZIO[Scope, Throwable | ServiceError, Either[ServiceError, Acquired]] =
+    def refusedBy(status: Status): ZIO[Scope, Throwable | ServiceError, Either[ServiceError, AcquireResponse]] =
       for
         client <- served(Refusing(status))
-        answer <- client.acquire("a-key", 1.second, 1.second).either
+        answer <- client.acquire(AcquireRequest("a-key", 1.second, 1.second)).either
       yield answer

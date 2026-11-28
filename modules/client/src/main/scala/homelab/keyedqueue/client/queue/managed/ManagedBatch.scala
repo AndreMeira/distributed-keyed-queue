@@ -4,6 +4,8 @@ package homelab.keyedqueue.client.queue.managed
 import homelab.common.messaging.Consumer
 import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.queue.model.*
+import homelab.keyedqueue.client.queue.request.*
+import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.client.queue.{ Provider, QueueClient }
 import zio.*
 import zio.prelude.*
@@ -45,9 +47,9 @@ final private[queue] class ManagedBatch(
    */
   override def consume[E2 >: ServiceError](logic: Chunk[Message.Incoming] => IO[E2, Unit]): IO[E2, Unit] =
     ZIO.uninterruptibleMask: restore =>
-      restore(client.dequeue(conf.queue, conf.patience, conf.size)).flatMap {
-        case Dequeued.Idle           => ZIO.unit
-        case Dequeued.Claimed(claim) =>
+      restore(client.dequeue(DequeueRequest(conf.queue, conf.patience, conf.size))).flatMap {
+        case DequeueResponse.Idle           => ZIO.unit
+        case DequeueResponse.Claimed(claim) =>
           val messages = claim.messages
           heartbeat.hold(claim) *> restore(logic(messages))
             .onExit(exit => settle(claim, worked(exit, messages), backoff(exit)))
@@ -102,4 +104,4 @@ final private[queue] class ManagedBatch(
    * @return noop once they have been reported, or once reporting failed
    */
   private def settle(claim: Claim, verdicts: Chunk[Verdict], retryAfter: Duration): UIO[Unit] =
-    client.settle(claim.receipt, verdicts, retryAfter).ignore *> heartbeat.release(claim.receipt)
+    client.settle(SettleRequest(claim.receipt, verdicts, retryAfter)).ignore *> heartbeat.release(claim.receipt)

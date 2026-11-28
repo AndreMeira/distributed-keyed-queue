@@ -1,10 +1,12 @@
-package homelab.keyedqueue.client.lock.model
+package homelab.keyedqueue.client.lock.response
+
+import homelab.keyedqueue.client.lock.model.Hold
 
 
 /**
  * What asking for a lock answered.
  */
-enum Acquired:
+enum AcquireResponse:
 
   /**
    * The lock is this caller's.

@@ -1,4 +1,4 @@
-package homelab.keyedqueue.client.lock.model
+package homelab.keyedqueue.client.lock.response
 
 
 import zio.Duration
@@ -9,7 +9,7 @@ import java.time.Instant
 /**
  * What pushing a lease forward answered.
  */
-enum Refreshed:
+enum RefreshResponse:
 
   /**
    * The lease now runs to a later deadline.

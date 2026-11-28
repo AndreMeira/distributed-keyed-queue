@@ -20,7 +20,7 @@ object DueTimerSpec extends ZIOSpecDefault:
       for
         timer <- DueTimer.make(DueTimer.Config(Duration.Zero, Duration.Zero, 1.hour))
         _     <- timer.run.fork
-        boot  <- timer.tick.fork
+        boot  <- timer.await.fork
         _     <- done(boot, "the boot tick")
       yield assertCompletes
     },
@@ -28,7 +28,7 @@ object DueTimerSpec extends ZIOSpecDefault:
       for
         timer <- booted(DueTimer.Config(Duration.Zero, Duration.Zero, 1.hour))
         _     <- timer.triggerIn(10.seconds)
-        tick  <- timer.tick.fork
+        tick  <- timer.await.fork
         _     <- TestClock.adjust(9.seconds)
         early <- tick.poll
         _     <- TestClock.adjust(1.second)
@@ -39,7 +39,7 @@ object DueTimerSpec extends ZIOSpecDefault:
       for
         timer <- booted(DueTimer.Config(50.millis, Duration.Zero, 1.hour))
         _     <- timer.triggerIn(10.millis)
-        tick  <- timer.tick.fork
+        tick  <- timer.await.fork
         _     <- TestClock.adjust(49.millis)
         early <- tick.poll
         _     <- TestClock.adjust(1.milli)
@@ -51,7 +51,7 @@ object DueTimerSpec extends ZIOSpecDefault:
       for
         timer <- booted(DueTimer.Config(50.millis, Duration.Zero, 1.hour))
         _     <- timer.triggerIn(70.millis)
-        tick  <- timer.tick.fork
+        tick  <- timer.await.fork
         _     <- TestClock.adjust(69.millis)
         early <- tick.poll
         _     <- TestClock.adjust(1.milli)
@@ -61,7 +61,7 @@ object DueTimerSpec extends ZIOSpecDefault:
     test("with no request, the backstop ticks") {
       for
         timer <- booted(DueTimer.Config(Duration.Zero, Duration.Zero, 30.seconds))
-        tick  <- timer.tick.fork
+        tick  <- timer.await.fork
         _     <- TestClock.adjust(29.seconds)
         early <- tick.poll
         _     <- TestClock.adjust(1.second)
@@ -75,9 +75,9 @@ object DueTimerSpec extends ZIOSpecDefault:
         _      <- TestClock.adjust(1.second)
         _      <- timer.triggerIn(1.second)
         _      <- TestClock.adjust(1.second)
-        first  <- timer.tick.fork
+        first  <- timer.await.fork
         _      <- done(first, "the coalesced tick")
-        second <- timer.tick.fork
+        second <- timer.await.fork
         _      <- ZIO.yieldNow.repeatN(100)
         extra  <- second.poll
         _      <- second.interrupt
@@ -97,7 +97,7 @@ object DueTimerSpec extends ZIOSpecDefault:
       for
         timer <- DueTimer.make(config)
         _     <- timer.run.fork
-        boot  <- timer.tick.fork
+        boot  <- timer.await.fork
         _     <- done(boot, "the boot tick")
       yield timer
   }

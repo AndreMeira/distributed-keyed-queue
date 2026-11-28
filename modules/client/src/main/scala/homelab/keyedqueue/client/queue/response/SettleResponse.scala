@@ -1,10 +1,10 @@
-package homelab.keyedqueue.client.queue.model
+package homelab.keyedqueue.client.queue.response
 
 
 /**
  * What reporting an outcome answered.
  */
-enum Settled:
+enum SettleResponse:
 
   /** The outcomes were recorded, and any message they completed is done with. */
   case Applied
