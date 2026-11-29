@@ -54,12 +54,15 @@ What validation refuses, so a client can refuse it first or at least not be surp
 
 - a queue name that is empty or contains `:`; an empty message key, message id or encoding;
 - a `Dequeue` or `Acquire` without a `max_wait` greater than zero (unset reads as zero);
+- a `Dequeue` with a `max_batch` of 2^31 or more: it is a `uint32` on the wire but read as a signed 32-bit integer,
+  so such a value arrives negative and is refused before any clamping;
 - a `Schedule` without a `deliver_after` greater than zero, or beyond the horizon (7 days by default);
 - a `Settle` naming no message, or the same id twice; a receipt the service did not issue;
 - an `on_duplicate` value it does not know.
 
 What it **clamps** instead, without telling the caller: a `max_wait` above its ceiling (30 s), a `max_batch` above
-its ceiling (32), a lock `ttl` above its ceiling (10 min), and a `retry_after` above `max-retry-after` (1 h).
+its ceiling (32) and below 2^31, a lock `ttl` above its ceiling (10 min), and a `retry_after` above
+`max-retry-after` (1 h).
 
 ## Producing
 
@@ -92,9 +95,10 @@ its ceiling (32), a lock `ttl` above its ceiling (10 min), and a `retry_after` a
   everything it took is settled (C3). Work that was interrupted or failed is `FAILED`, so it comes back. A
   `retry_after` holds back the **key**, not the message (C6).
 - **Hand back what cannot be finished.** A consumer that is stopping with claims still held settles them `FAILED`
-  with no `retry_after`, so they are delivered again at once instead of when their lease lapses. That includes a
-  claim that arrived while the caller was being cancelled: once a `Dequeue` has answered, its claim exists, and only
-  a settle or a lapsed lease ends it.
+  with no `retry_after`, so each claim ends at once instead of when its lease lapses. Its messages are delivered
+  again as soon as the key is free: at once, unless an earlier nack in the same claim asked for a backoff, which
+  still holds the key (C6). That includes a claim that arrived while the caller was being cancelled: once a
+  `Dequeue` has answered, its claim exists, and only a settle or a lapsed lease ends it.
 - **One outstanding `Dequeue` per consumer** is the intended shape (C7): parallelise by working claims
   concurrently, not by polling concurrently. Work a claim's messages one at a time (E4): nothing else enforces the
   key's order inside a batch.
