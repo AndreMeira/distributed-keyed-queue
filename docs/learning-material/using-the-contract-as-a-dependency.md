@@ -149,14 +149,16 @@ let message = Message {
     encoding: "application/json".into(),
     payload: br#"{"id":42}"#.to_vec(),
     sent_at: Some(std::time::SystemTime::now().into()),
+    ..Default::default()
 };
-let answer = client
-    .enqueue(EnqueueRequest { queue: "orders".into(), message: Some(message), ..Default::default() })
-    .await?;
+let mut request = tonic::Request::new(EnqueueRequest { queue: "orders".into(), message: Some(message), ..Default::default() });
+request.set_timeout(std::time::Duration::from_secs(10)); // the patience; see client-contract.md
+let answer = client.enqueue(request).await?;
 ```
 
-`..Default::default()` is deliberate: a field added in a later tag then compiles to its default rather than
-breaking the literal. Set a deadline on every call (`Request::set_timeout`); the rest of what a client must do is
+`..Default::default()` ends every literal on purpose: a field added in a later tag then compiles to its default
+rather than breaking it. The timeout is the deadline every call needs, so a server that stops answering cannot hold
+the caller; the rest of what a client must do is
 [`../architecture/client-contract.md`](../architecture/client-contract.md). How the crate is built and versioned
 is [`../architecture/rust-bindings.md`](../architecture/rust-bindings.md).
 
