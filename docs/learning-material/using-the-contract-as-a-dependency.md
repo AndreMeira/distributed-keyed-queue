@@ -2,8 +2,8 @@
 title: "Talking to dkq from another service"
 type: learning-material
 status: current
-updated: 2026-09-20
-tags: [sbt, dependencies, github-packages, grpc, client, lock, pat]
+updated: 2026-11-29
+tags: [sbt, cargo, rust, dependencies, github-packages, grpc, client, lock, pat]
 ---
 
 # Talking to dkq from another service
@@ -125,6 +125,43 @@ fails on `homelab-common` with nothing to say why.
 > is the culprit. It never appears in a single-threaded test. If anything else in your build pulls a newer
 > Netty (Lettuce does), override it down. `build.sbt` here does exactly that, with the reasoning.
 
+## From Rust
+
+The crate `dkq-protocol`, in `modules/protocol-rs`, is the contract's messages and its tonic client and server stubs,
+generated from the `.proto` files when it builds. It is taken through git at a release tag, the same tag as the
+server, and needs no credentials: the repository is public, and nothing comes from GitHub Packages.
+
+```toml
+[dependencies]
+dkq-protocol = { git = "https://github.com/AndreMeira/distributed-keyed-queue", tag = "v…" }
+tonic = "0.14"   # the same minor as the crate's: the generated client takes tonic's channel
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+```
+
+```rust
+use dkq_protocol::v1::{EnqueueRequest, Message, keyed_queue_client::KeyedQueueClient};
+
+let mut client = KeyedQueueClient::connect("http://dkq:9000").await?;
+let message = Message {
+    key: "order-42".into(),
+    message_id: "order-42-created".into(),
+    payload_type: "*".into(),
+    encoding: "application/json".into(),
+    payload: br#"{"id":42}"#.to_vec(),
+    sent_at: Some(std::time::SystemTime::now().into()),
+};
+let answer = client
+    .enqueue(EnqueueRequest { queue: "orders".into(), message: Some(message), ..Default::default() })
+    .await?;
+```
+
+`..Default::default()` is deliberate: a field added in a later tag then compiles to its default rather than
+breaking the literal. Set a deadline on every call (`Request::set_timeout`); the rest of what a client must do is
+[`../architecture/client-contract.md`](../architecture/client-contract.md). How the crate is built and versioned
+is [`../architecture/rust-bindings.md`](../architecture/rust-bindings.md).
+
+These are the stubs, not a client: nothing heartbeats or settles for you, which is the next section.
+
 ## What the contract does not give you
 
 **Anything above the stubs, if you only take the contract.** The generated stub is a stub: for `Dequeue`,
@@ -139,6 +176,7 @@ Exclusivity section says what the service will and will not do for you — inclu
 stays yours whatever you build on: **stop working a key the moment you can no longer renew it**, because
 nothing on the server side can stop your code from running.
 
-**Anything for a non-Scala consumer.** The `.proto` files under `modules/protocol/src/main/protobuf/` are
-the contract, and any language's protobuf toolchain can generate from them. Nothing else is published — no
-TypeScript package, no descriptor set. Generating from the checked-in protos is the supported route.
+**Anything for another language, Rust aside.** The `.proto` files under `modules/protocol/src/main/protobuf/`
+are the contract, and any language's protobuf toolchain can generate from them: they carry no generator options
+of any language. Apart from the Rust crate above, nothing else is shipped: no TypeScript package, no descriptor
+set. Generating from the protos at a release tag is the supported route.

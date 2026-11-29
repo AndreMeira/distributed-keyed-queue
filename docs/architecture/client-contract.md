@@ -28,7 +28,8 @@ Those two duties are marked below as the application's.
 - **Rust:** the `dkq-protocol` crate in `modules/protocol-rs` is the messages and the tonic client and server stubs,
   generated from these files when it builds. It is not on crates.io: depend on it through git, at a release tag,
   which is its version:
-  `dkq-protocol = { git = "https://github.com/AndreMeira/distributed-keyed-queue", tag = "v…" }`.
+  `dkq-protocol = { git = "https://github.com/AndreMeira/distributed-keyed-queue", tag = "v…" }`. How it is built
+  and versioned: [`rust-bindings.md`](rust-bindings.md).
 - **Package `homelab.keyedqueue.v1`**; services `KeyedQueue` and `KeyedLock`. The paths, like
   `/homelab.keyedqueue.v1.KeyedQueue/Enqueue`, are part of the contract.
 - **Transport:** gRPC over HTTP/2, plaintext, no authentication today.
