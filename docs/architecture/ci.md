@@ -3,7 +3,7 @@ title: "CI: what runs on a pull request, on main, and on a release"
 type: architecture
 status: current
 updated: 2026-11-29
-tags: [ci, github-actions, sbt, buf, docker, ghcr, release, github-packages]
+tags: [ci, github-actions, sbt, buf, docker, ghcr, release, github-packages, rust, cargo]
 ---
 
 # CI
@@ -12,7 +12,7 @@ Three workflows under `.github/workflows/`, one per moment:
 
 | Workflow | Runs on | Does | Publishes |
 |---|---|---|---|
-| `tests.yml` | every pull request; called by `build-deploy.yml` | the unit and integration suites, the contract checks | nothing |
+| `tests.yml` | every pull request; called by `build-deploy.yml` | the unit and integration suites, the contract checks, the Rust bindings | nothing |
 | `build-deploy.yml` | every push to `main` | `tests.yml`, then the image | `ghcr.io/andremeira/distributed-keyed-queue:<sha>` and `:latest` |
 | `release.yml` | a published GitHub Release, or by hand with a tag | the suites again, then the artifacts, then the image | the Maven artifacts at `<version>`, and the image at `:<version>` |
 
@@ -21,7 +21,7 @@ operator decides to ([`../learning-material/running-the-image.md`](../learning-m
 
 ## On a pull request: `tests.yml`
 
-Two jobs, which run side by side. Pull requests only: a `push` trigger as well would run the same suite twice for
+Three jobs, which run side by side. Pull requests only: a `push` trigger as well would run the same suite twice for
 every commit on a branch with an open PR. A second push to the branch cancels the run in progress.
 
 ### `test`
@@ -52,6 +52,23 @@ for them.
 
 The breaking step skips itself, with a notice, when the base branch has no `buf.yaml`. That was true only for the
 change that introduced it, whose base still imported `scalapb.proto`.
+
+### `protocol-rs`
+
+The Rust bindings in `modules/protocol-rs`, generated from the same `.proto` files when the crate builds. A contract
+change that breaks Rust generation fails here, not in the Rust project that takes the next tag.
+
+| Step | Command | Fails when |
+|---|---|---|
+| cache | `Swatinem/rust-cache` | |
+| Check formatting | `cargo fmt --check` | `build.rs` or `src/` is not formatted as rustfmt says |
+| Lint | `cargo clippy --locked --all-targets -- -D warnings` | clippy warns, on the hand-written code or the generated |
+| Test | `cargo test --locked` | the crate does not build, or a doctest fails |
+| Generate the docs | `cargo doc --locked --no-deps` with `RUSTDOCFLAGS=-D warnings` | rustdoc cannot read a comment carried over from a `.proto` |
+
+`--locked` builds what the committed `Cargo.lock` says. The runner's preinstalled stable toolchain carries clippy
+and rustfmt, and `protoc` comes from the crate's `protoc-bin-vendored` build dependency, so nothing is installed.
+The crate is not released by `release.yml`: a git tag is its release.
 
 ## On `main`: `build-deploy.yml`
 

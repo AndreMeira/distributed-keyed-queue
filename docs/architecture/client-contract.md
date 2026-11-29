@@ -25,6 +25,10 @@ Those two duties are marked below as the application's.
   Google's well-known types (`duration.proto`, `timestamp.proto`), which every protobuf toolchain ships.
 - **`buf.yaml` at the repository root** is the module: `buf lint` and `buf breaking` run in CI, so a change that
   would break a client built from the base branch fails before it is merged. Generate from a release tag.
+- **Rust:** the `dkq-protocol` crate in `modules/protocol-rs` is the messages and the tonic client and server stubs,
+  generated from these files when it builds. It is not on crates.io: depend on it through git, at a release tag,
+  which is its version:
+  `dkq-protocol = { git = "https://github.com/AndreMeira/distributed-keyed-queue", tag = "v…" }`.
 - **Package `homelab.keyedqueue.v1`**; services `KeyedQueue` and `KeyedLock`. The paths, like
   `/homelab.keyedqueue.v1.KeyedQueue/Enqueue`, are part of the contract.
 - **Transport:** gRPC over HTTP/2, plaintext, no authentication today.

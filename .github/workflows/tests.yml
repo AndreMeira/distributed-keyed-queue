@@ -110,3 +110,35 @@ jobs:
           else
             echo "::notice::$BASE has no buf.yaml yet: the breaking check starts once it does"
           fi
+
+  # The Rust bindings (modules/protocol-rs): generated from the same .proto files at build time, so a contract change
+  # that breaks Rust generation fails here rather than in a Rust project that takes the next tag. The runner's
+  # preinstalled stable toolchain carries clippy and rustfmt; protoc comes from the crate's own build dependency.
+  protocol-rs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: modules/protocol-rs
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: modules/protocol-rs
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      # --locked: the committed Cargo.lock is what builds, so CI never resolves dependencies of its own.
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      # The proto comments become rustdoc; a comment rustdoc cannot read fails here.
+      - name: Generate the docs
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --no-deps
