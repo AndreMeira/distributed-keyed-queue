@@ -137,7 +137,8 @@ itself is in
 
 Any gRPC client works — the contract ships as `.proto`, so a consumer in another language generates its own
 stubs from `modules/protocol/src/main/protobuf/`, a `buf` module (`buf.yaml`) whose files carry no language's
-generator options. What such a client has to do beyond the wire format — deadlines, heartbeats, settling,
+generator options. Rust has them ready: `modules/protocol-rs` is a crate generated from the same files, taken as a
+git dependency at a release tag (`dkq-protocol = { git = "…/distributed-keyed-queue", tag = "v…" }`). What such a client has to do beyond the wire format — deadlines, heartbeats, settling,
 handing back, releasing — is [`docs/architecture/client-contract.md`](docs/architecture/client-contract.md).
 
 ## Running it

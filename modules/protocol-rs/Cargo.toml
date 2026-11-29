@@ -1,0 +1,31 @@
+# Rust bindings for dkq's protobuf contract: the messages and the gRPC client and server stubs, generated at build
+# time from the `.proto` files in ../protocol (see build.rs). Nothing generated is committed.
+#
+# Not published to a registry. A Rust project depends on it through git, at a dkq release tag, and the tag is the
+# version:
+#
+#   dkq-protocol = { git = "https://github.com/AndreMeira/distributed-keyed-queue", tag = "v0.9.0" }
+#
+# That works because cargo checks out the whole repository for a git dependency, so build.rs can reach the
+# `.proto` files outside this folder. A crates.io release could not: a published crate holds only its own folder.
+[package]
+name = "dkq-protocol"
+# Not the contract's version, which is the git tag: cargo requires a version, and this one never changes.
+version = "0.0.0"
+edition = "2024"
+description = "Rust bindings for the distributed-keyed-queue protobuf contract"
+license = "Apache-2.0"
+repository = "https://github.com/AndreMeira/distributed-keyed-queue"
+publish = false
+
+[dependencies]
+prost = "0.14.6"
+prost-types = "0.14.6"
+tonic = "0.14.9"
+tonic-prost = "0.14.9"
+
+[build-dependencies]
+# protoc itself, so neither CI nor a consumer has to install it. It also ships Google's well-known types, which
+# the contract imports.
+protoc-bin-vendored = "3.3.0"
+tonic-prost-build = "0.14.9"
