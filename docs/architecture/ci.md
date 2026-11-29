@@ -29,6 +29,7 @@ every commit on a branch with an open PR. A second push to the branch cancels th
 | Step | Command | Fails when |
 |---|---|---|
 | Java 21, sbt | `actions/setup-java` (with the sbt cache), `sbt/setup-sbt` | |
+| Check formatting | `scalafmtCheckAll` on `server`, `client`, `e2e` and `demo` | a source file, main or test, is not formatted as `.scalafmt.conf` says. Named per module because the root aggregate leaves out `e2e` and `demo`; `build.sbt` is not checked |
 | Test | `sbt -batch test` | a compilation fails under the strict `scalacOptions`, or a spec fails. The Redis and gRPC specs start a Valkey through Testcontainers, on the runner's Docker daemon |
 | Compile the end-to-end suite | `sbt -batch e2e/Test/compile` | the e2e sources no longer compile |
 | Generate the client's docs | `sbt client/doc`, then a grep | a Scaladoc link in the client does not resolve |
@@ -93,6 +94,5 @@ Reading and writing GitHub Packages want different tokens, and they are never me
   before a release rather than on every commit. Its sources are compiled, so it cannot rot unnoticed. Run it with
   `sbt e2e`, and with `DKQ_E2E_STACK=cluster` for the cluster stack
   ([`end-to-end-testing.md`](end-to-end-testing.md)).
-- **Check formatting.** `scalafmtCheckAll` is not a CI step; run each module's `scalafmtAll` before committing.
 - **Review.** Copilot reviews a pull request when asked; it is not a check, and nothing gates a merge on it.
 - **Deploy.** See above.
