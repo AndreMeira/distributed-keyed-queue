@@ -10,8 +10,14 @@ tags: [client, contract, grpc, protobuf, heartbeat, deadlines, errors, lock, sig
 
 The protobuf files under `modules/protocol/src/main/protobuf` are the wire contract, and
 [`guarantees.md`](guarantees.md) and [`lock-guarantees.md`](lock-guarantees.md) are what the service promises. This
-page is the third part: what a **client** has to do for those promises to hold, which no `.proto` can say. The
-Scala client (`modules/client`) does all of it; a client in another language has to as well.
+page is the third part: what a **client** has to do for those promises to hold, which no `.proto` can say.
+
+The Scala client (`modules/client`) does the protocol's mechanics: deadlines, total decoding, heartbeats,
+settling, handing back, refreshing and releasing. A client in another language has to do them as well. **Stopping
+the application's work when a lease is lost, and fencing its external effects, are not mechanics**: no client can
+do them for the application, the Scala one included. Its heartbeat stops renewing a stale receipt but does not
+interrupt the handler working it, and `DistributedLock` lets the protected effect run on when the hold is lost.
+Those two duties are marked below as the application's.
 
 ## Getting the contract
 
@@ -73,9 +79,15 @@ its ceiling (32), a lock `ttl` above its ceiling (10 min), and a `retry_after` a
 - **Heartbeat while working a claim.** One `Heartbeat` renews every receipt a consumer holds. Send it every half of
   the `lease_ttl` the last answer stated (a claim states one, and so does every renewal), so a ceiling that moves is
   followed.
-- **Stop at the first stale answer.** A receipt named in `stale` is no longer the consumer's: another consumer may
-  already be working the key. Stop the work and do not settle it (E2). The service cannot stop a process it cannot
-  reach; this half of "one at a time" is the client's.
+- **Keep a local deadline for every claim, and stop the work when it passes.** The deadline is the last confirmed
+  lease end, measured on the client's own clock from when the request that confirmed it was *sent* (so a slow
+  answer can only bring it earlier), minus a safety margin. A renewal that answers moves it; one that fails or times
+  out does not. During a partition every heartbeat can fail while the lease expires and another consumer takes the
+  key, so no `stale` ever arrives: the local deadline is what bounds how long the old handler can run. When it
+  passes, stop and do not settle (E2). *The application's to do*: the client can tell it, not stop it.
+- **Stop at the first stale answer**, too. A receipt named in `stale` is no longer the consumer's: another
+  consumer may already be working the key. Stop the work and do not settle it (E2). The service cannot stop a
+  process it cannot reach; this half of "one at a time" is the client's, and the application's.
 - **Settle every claim, however the work ends.** Name each message `DONE` or `FAILED`; a claim holds its key until
   everything it took is settled (C3). Work that was interrupted or failed is `FAILED`, so it comes back. A
   `retry_after` holds back the **key**, not the message (C6).
@@ -91,6 +103,10 @@ its ceiling (32), a lock `ttl` above its ceiling (10 min), and a `retry_after` a
 
 - **Refresh half a lease before the current one lapses**, asking for the span currently held, and time the next
   refresh by the lease each answer grants. `renewed = false` means the hold is lost: stop at once.
+- **Keep a local deadline for the hold, and stop the protected work when it passes**, exactly as for a claim: the
+  last confirmed lease end, measured from when the confirming request was sent, minus a margin. Refreshes that keep
+  failing or timing out never answer `renewed = false`, while the hold expires and another holder takes the lock.
+  *The application's to do*, and the fence is what protects a resource from a holder that misses it.
 - **Release when done**, on every exit, so a waiter does not wait out the lease. A client whose language cannot run
   asynchronous work on scope exit has to make release explicit, or spawn it.
 - **A grant nobody receives is the client's to release.** If the caller is cancelled after `Acquire` answered with a

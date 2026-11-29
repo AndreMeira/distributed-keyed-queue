@@ -93,6 +93,33 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: sbt -batch -no-colors publish
 
+  # The image, in a job of its own so that a failed build or push can be re-run alone ("Re-run failed jobs"):
+  # repeating `publish` would fail on the Maven versions it already pushed, which are immutable, before ever
+  # reaching the image. After `publish`, so an image never goes out for a release whose artifacts did not.
+  image:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITHUB_ACTOR: ${{ github.actor }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      # 21 because that is what the service runs on in its image (see build.sbt, dockerBaseImage).
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+
+      - uses: sbt/setup-sbt@v1
+
+      # `v0.1.0` -> `0.1.0`, as in `publish`: build.sbt reads it, and it is the image's tag.
+      - name: Derive version from tag
+        run: echo "RELEASE_VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
       - name: Log in to GHCR
         uses: docker/login-action@v4
         with:
@@ -105,6 +132,6 @@ jobs:
       # build-deploy.yml put it, on the newest main build: a release cut from an older tag must not move it back.
       - name: Push the image at the release version
         env:
-          # Reading the toolkit, as in the Test step: `server` resolves it.
+          # Reading the toolkit, as in `publish`'s Test step: `server` resolves it.
           GITHUB_TOKEN: ${{ secrets.HOMELAB_PACKAGES_PAT || secrets.GITHUB_TOKEN }}
         run: sbt -batch -no-colors 'set server / dockerUpdateLatest := false' server/Docker/publish
