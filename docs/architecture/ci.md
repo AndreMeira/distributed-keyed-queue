@@ -86,7 +86,12 @@ Reading and writing GitHub Packages want different tokens, and they are never me
 |---|---|---|
 | Resolving the homelab toolkit (`homelab-common` and friends), from another repo's Maven registry | `HOMELAB_PACKAGES_PAT`, falling back to the built-in `GITHUB_TOKEN` | GitHub Packages serves Maven only to authenticated callers. The toolkit's packages are public, so any identity may read them; the PAT is what keeps this working if they ever go private |
 | Publishing the Maven artifacts to this repo's registry | the built-in `GITHUB_TOKEN`, with `packages: write` | a write to the repo's own registry needs no personal token |
-| Pushing the image to GHCR | the built-in `GITHUB_TOKEN`, through `docker/login-action` | the same: the repo's own registry. The package inherits the repo's public visibility |
+| Pushing the image to GHCR | the built-in `GITHUB_TOKEN`, through `docker/login-action` | the same: the repo's own registry |
+
+**The image's visibility is a setting of its package, not of the workflow.** The package is public, so anonymous
+pulls work (checked 2026-11-29). Linking a package to a repository passes on the repository's access permissions,
+not its visibility, and a new container package starts private. If the package is ever deleted and recreated,
+check its visibility under the repository's Packages settings: nothing here sets it.
 
 ## What CI does not do
 
