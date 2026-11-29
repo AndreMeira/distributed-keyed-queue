@@ -11,12 +11,6 @@ syntax = "proto3";
 package homelab.keyedqueue.v1;
 
 import "homelab/keyedqueue/v1/keyed_queue.proto";
-import "scalapb/scalapb.proto";
-
-// Generator options live here rather than in build.sbt so ScalaPB and zio-grpc agree on the package.
-option (scalapb.options) = {
-  flat_package: true
-};
 
 service KeyedQueue {
   // Accept a message for a key. Returns once it is durably queued.

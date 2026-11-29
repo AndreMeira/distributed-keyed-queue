@@ -7,8 +7,10 @@
 # the release already exists.
 #
 # Three artifacts go out — `protocol` (the message types), `protocol-zio-grpc` (the RPC stubs) and `client`
-# (the lock in Scala types). `server` ships as a Docker image and `root`/`e2e` build nothing a consumer
-# wants, so all three set `publish / skip` in build.sbt. Nothing here names the modules: `sbt publish` at
+# (the lock in Scala types). `server` ships as a Docker image instead, tagged here with the release version so a
+# deployment or another language's client can pin one (build-deploy.yml tags every main build with its SHA and
+# `latest`). `root`/`e2e` build nothing a consumer wants, so `server`, `root` and `e2e` set `publish / skip`
+# in build.sbt. Nothing here names the modules: `sbt publish` at
 # the root publishes what has not opted out, so a new module is published by existing, not by being listed.
 name: release
 
@@ -90,3 +92,46 @@ jobs:
           # private, this step needs the PAT the Test step uses.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: sbt -batch -no-colors publish
+
+  # The image, in a job of its own so that a failed build or push can be re-run alone ("Re-run failed jobs"):
+  # repeating `publish` would fail on the Maven versions it already pushed, which are immutable, before ever
+  # reaching the image. After `publish`, so an image never goes out for a release whose artifacts did not.
+  image:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITHUB_ACTOR: ${{ github.actor }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      # 21 because that is what the service runs on in its image (see build.sbt, dockerBaseImage).
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+
+      - uses: sbt/setup-sbt@v1
+
+      # `v0.1.0` -> `0.1.0`, as in `publish`: build.sbt reads it, and it is the image's tag.
+      - name: Derive version from tag
+        run: echo "RELEASE_VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          # The built-in token: a write to this repo's own registry, as in build-deploy.yml.
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ghcr.io/andremeira/distributed-keyed-queue:<version>, built from the tagged tree. `latest` is left where
+      # build-deploy.yml put it, on the newest main build: a release cut from an older tag must not move it back.
+      - name: Push the image at the release version
+        env:
+          # Reading the toolkit, as in `publish`'s Test step: `server` resolves it.
+          GITHUB_TOKEN: ${{ secrets.HOMELAB_PACKAGES_PAT || secrets.GITHUB_TOKEN }}
+        run: sbt -batch -no-colors 'set server / dockerUpdateLatest := false' server/Docker/publish

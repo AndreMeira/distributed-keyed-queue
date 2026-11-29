@@ -1,0 +1,22 @@
+# Buf module config: lint rules and breaking-change detection for the contract.
+# The load-bearing feature is `buf breaking` (.github/workflows/tests.yml): with clients outside this repo, a
+# proto change that would break one fails CI before it is merged.
+version: v2
+modules:
+  - path: modules/protocol/src/main/protobuf
+lint:
+  use:
+    - STANDARD
+  except:
+    # `KeyedQueue` and `KeyedLock` predate the lint. Renaming a service changes every RPC's path
+    # (/homelab.keyedqueue.v1.KeyedQueue/Enqueue), which breaks every client.
+    - SERVICE_SUFFIX
+    # TryAcquire answers in AcquireResponse on purpose: the same shape as Acquire, documented in the proto.
+    - RPC_REQUEST_RESPONSE_UNIQUE
+    - RPC_RESPONSE_STANDARD_NAME
+    # ON_DUPLICATE_KEEP_FIRST = 0 on purpose: an unset field must keep the first, so a caller that never sets it
+    # keeps D5. An _UNSPECIFIED zero would have to be refused or read as one of the two anyway.
+    - ENUM_ZERO_VALUE_SUFFIX
+breaking:
+  use:
+    - FILE

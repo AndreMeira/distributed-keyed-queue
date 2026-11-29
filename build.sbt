@@ -119,16 +119,15 @@ lazy val protocol = project
     name                                  := "distributed-keyed-queue-protocol",
     // Everything under `protobuf` except the service: the messages are what this artifact is.
     Compile / PB.generate / excludeFilter := "*_service.proto",
+    // Generator options are set here, not in the .proto: the contract is read by other languages' generators,
+    // which should not have to resolve scalapb.proto. zio-grpc's generator is given the same `flat_package` in
+    // `protocolZioGrpc`, or the ZIO stub would refer to a package ScalaPB no longer generates.
     Compile / PB.targets                  := Seq(
-      // Generator options live in the .proto (`option (scalapb.options)`), not here: zio-grpc's generator
-      // reads them from the file, so setting flatPackage build-side desynchronises the two and the ZIO
-      // stub ends up referring to a package ScalaPB no longer generates.
-      scalapb.gen() -> (Compile / sourceManaged).value / "scalapb"
+      scalapb.gen(flatPackage = true) -> (Compile / sourceManaged).value / "scalapb"
     ),
     libraryDependencies ++= Seq(
       "com.thesamet.scalapb" %% "scalapb-runtime" % scalapbVersion,
-      // unpacks scalapb.proto onto protoc's include path, so the `option (scalapb.options)` in the
-      // .proto files resolves
+      // unpacks the well-known types (google/protobuf/duration.proto, timestamp.proto) onto protoc's include path
       "com.thesamet.scalapb" %% "scalapb-runtime" % scalapbVersion % "protobuf",
     ),
   )
@@ -153,16 +152,17 @@ lazy val protocolZioGrpc = project
     Compile / PB.protoSources             := Seq((protocol / Compile / sourceDirectory).value / "protobuf"),
     // The mirror of the exclusion in `protocol`: between them, every proto is generated exactly once.
     Compile / PB.generate / includeFilter := "*_service.proto",
+    // The same `flat_package` as `protocol`'s, given to both generators, so the stubs refer to the package the
+    // messages were generated in.
     Compile / PB.targets                  := Seq(
-      scalapb.gen(grpc = true)          -> (Compile / sourceManaged).value / "scalapb",
-      scalapb.zio_grpc.ZioCodeGenerator -> (Compile / sourceManaged).value / "scalapb",
+      scalapb.gen(flatPackage = true, grpc = true) -> (Compile / sourceManaged).value / "scalapb",
+      protocbridge.Target(scalapb.zio_grpc.ZioCodeGenerator, (Compile / sourceManaged).value / "scalapb", Seq("flat_package")),
     ),
     libraryDependencies ++= Seq(
       "dev.zio"                       %% "zio"                  % zioVersion,
       "com.thesamet.scalapb"          %% "scalapb-runtime-grpc" % scalapbVersion,
       "com.thesamet.scalapb.zio-grpc" %% "zio-grpc-core"        % zioGrpcVersion,
-      // unpacks scalapb.proto onto protoc's include path, so the `option (scalapb.options)` in the
-      // .proto files resolves
+      // unpacks the well-known types onto protoc's include path, as in `protocol`
       "com.thesamet.scalapb"          %% "scalapb-runtime"      % scalapbVersion % "protobuf",
     ),
   )

@@ -74,3 +74,34 @@ jobs:
             echo "::error::a scaladoc link in the client does not resolve"
             exit 1
           fi
+
+  # The protobuf contract, on its own: lint, and no change that would break a client built from the base branch.
+  # Clients live outside this repo too (docs/architecture/client-contract.md), so the Scala client compiling is no
+  # longer proof that a proto change is safe.
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      # Installs buf and nothing else: lint and breaking run below, so the breaking check can be skipped while
+      # the base branch has no buf.yaml yet.
+      - uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+
+      - name: Lint the contract
+        run: buf lint
+
+      # Against the base branch's module. Skipped while that branch has no buf.yaml, which was true only for the
+      # change that introduced it: its base still imported scalapb.proto, which buf cannot resolve.
+      - name: No breaking change against the base branch
+        env:
+          BASE: ${{ github.base_ref || github.event.repository.default_branch }}
+        run: |
+          git fetch --depth=1 origin "$BASE:refs/remotes/origin/$BASE"
+          if git cat-file -e "refs/remotes/origin/$BASE:buf.yaml" 2>/dev/null; then
+            buf breaking --against ".git#ref=refs/remotes/origin/$BASE"
+          else
+            echo "::notice::$BASE has no buf.yaml yet: the breaking check starts once it does"
+          fi

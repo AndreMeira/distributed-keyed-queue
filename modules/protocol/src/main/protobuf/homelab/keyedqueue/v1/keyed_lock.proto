@@ -6,11 +6,6 @@ package homelab.keyedqueue.v1;
 
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
-import "scalapb/scalapb.proto";
-
-option (scalapb.options) = {
-  flat_package: true
-};
 
 message AcquireRequest {
   string                   name     = 1;  // the lock to take; empty is rejected

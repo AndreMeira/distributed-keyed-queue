@@ -2,7 +2,7 @@
 title: "Running dkq: pulling the image, and a Kubernetes deployment"
 type: learning-material
 status: current
-updated: 2026-09-18
+updated: 2026-11-29
 tags: [docker, ghcr, kubernetes, deployment, operations, configuration]
 ---
 
@@ -15,7 +15,8 @@ jobs, and a consumer needs only that one.
 ## The image
 
 `ghcr.io/andremeira/distributed-keyed-queue`, pushed by `build-deploy.yml` on every push to `main`, tagged
-with the commit SHA and `latest`.
+with the commit SHA and `latest`, and by `release.yml` on every release, tagged with the release version
+(`0.1.0` for the release `v0.1.0`).
 
 ```bash
 docker pull ghcr.io/andremeira/distributed-keyed-queue:latest
@@ -25,8 +26,8 @@ That is the whole story: the package is public, so no credential. Worth contrast
 artifacts, which GitHub Packages serves only to authenticated callers whatever their visibility — a
 consumer of the contract still needs a PAT, a consumer of the image does not.
 
-**Pin the SHA for anything real.** `latest` moves on every merge, which is what a laptop wants and what a
-deployment does not.
+**Pin a release version, or a SHA, for anything real.** `latest` moves on every merge, which is what a laptop
+wants and what a deployment does not. A release version also names the matching contract and client artifacts.
 
 There is no hand-written Dockerfile: sbt-native-packager generates it, so `sbt server/Docker/publishLocal`
 produces the same image locally, under the same name. That is deliberate — the image a developer tests is
@@ -69,7 +70,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: dkq
-          image: ghcr.io/andremeira/distributed-keyed-queue:<sha>
+          image: ghcr.io/andremeira/distributed-keyed-queue:<version>
           ports:
             - containerPort: 9000
           env:
