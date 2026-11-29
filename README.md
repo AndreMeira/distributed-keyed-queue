@@ -234,6 +234,8 @@ Known gaps:
   every request traced through the structures it touches
 - [`docs/architecture/client-contract.md`](docs/architecture/client-contract.md) — what a client in any language
   must do beyond the wire format, for those guarantees to hold
+- [`docs/architecture/ci.md`](docs/architecture/ci.md) — what runs on a pull request, on main and on a
+  release, and what CI does not do
 - [`docs/architecture/lock-guarantees.md`](docs/architecture/lock-guarantees.md) — the lock's contract, and
   what it deliberately does not promise
 - [`docs/architecture/lock-mechanics.md`](docs/architecture/lock-mechanics.md) — how the lock works: three
