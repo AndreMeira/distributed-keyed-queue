@@ -52,6 +52,11 @@ jobs:
       # sbt is no longer preinstalled on the runner images.
       - uses: sbt/setup-sbt@v1
 
+      # First, because it is the quickest to fail: every module's sources, main and test, against .scalafmt.conf.
+      # Named per module because the root aggregate leaves out `e2e` and `demo`. build.sbt itself is not checked.
+      - name: Check formatting
+        run: sbt -batch server/scalafmtCheckAll client/scalafmtCheckAll e2e/scalafmtCheckAll demo/scalafmtCheckAll
+
       # `Testcontainers` starts a Valkey for the store and gRPC specs; ubuntu-latest ships a Docker daemon.
       - name: Test
         run: sbt -batch test

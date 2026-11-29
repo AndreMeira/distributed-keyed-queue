@@ -80,9 +80,7 @@ final case class Client(stub: KeyedQueueClient):
           receipt = receipt,
           // No retryAfter: a failure here should come back at once, because watching it come back is the
           // point of the scenario that produces one.
-          outcomes = ids.map(id =>
-            MessageOutcome(id, if succeeded then Outcome.OUTCOME_DONE else Outcome.OUTCOME_FAILED)
-          ),
+          outcomes = ids.map(id => MessageOutcome(id, if succeeded then Outcome.OUTCOME_DONE else Outcome.OUTCOME_FAILED)),
         )
       )
       .map(_.applied == Applied.APPLIED_OK)
