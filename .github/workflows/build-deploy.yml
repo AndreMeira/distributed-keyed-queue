@@ -14,9 +14,10 @@
 # files use so a developer can pull instead of build. A released version's tag comes from release.yml, which
 # pushes the image at that version alongside the Maven artifacts, and leaves `latest` here.
 #
-# The package is public without anyone asking for it: published from a public repository with GITHUB_TOKEN,
-# so GHCR links it to the repository and it inherits that visibility. There is no API to change visibility
-# if that is ever wanted — it is a setting under repo -> Packages -> the package.
+# The package is public (anonymous pulls work), but that is the package's own setting, not something this
+# workflow does: linking a package to the repository passes on access permissions, not visibility, and a new
+# container package starts private. If the package is ever recreated, set its visibility under repo -> Packages
+# -> the package; there is no API for it.
 #
 # Credentials — the two halves are separate and must not be merged:
 #   - sbt RESOLVES the homelab toolkit from another repo's Maven registry, which needs read:packages.
