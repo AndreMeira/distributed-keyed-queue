@@ -136,7 +136,9 @@ itself is in
 [`docs/learning-material/using-the-contract-as-a-dependency.md`](docs/learning-material/using-the-contract-as-a-dependency.md).
 
 Any gRPC client works — the contract ships as `.proto`, so a consumer in another language generates its own
-stubs.
+stubs from `modules/protocol/src/main/protobuf/`, a `buf` module (`buf.yaml`) whose files carry no language's
+generator options. What such a client has to do beyond the wire format — deadlines, heartbeats, settling,
+handing back, releasing — is [`docs/architecture/client-contract.md`](docs/architecture/client-contract.md).
 
 ## Running it
 
@@ -230,6 +232,8 @@ Known gaps:
   mode
 - [`docs/learning-material/redis-state-walkthrough.md`](docs/learning-material/redis-state-walkthrough.md) —
   every request traced through the structures it touches
+- [`docs/architecture/client-contract.md`](docs/architecture/client-contract.md) — what a client in any language
+  must do beyond the wire format, for those guarantees to hold
 - [`docs/architecture/lock-guarantees.md`](docs/architecture/lock-guarantees.md) — the lock's contract, and
   what it deliberately does not promise
 - [`docs/architecture/lock-mechanics.md`](docs/architecture/lock-mechanics.md) — how the lock works: three

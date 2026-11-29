@@ -5,11 +5,6 @@ syntax = "proto3";
 package homelab.keyedqueue.v1;
 
 import "homelab/keyedqueue/v1/keyed_lock.proto";
-import "scalapb/scalapb.proto";
-
-option (scalapb.options) = {
-  flat_package: true
-};
 
 service KeyedLock {
   // Take the named lock, blocking up to max_wait for a holder to release it.

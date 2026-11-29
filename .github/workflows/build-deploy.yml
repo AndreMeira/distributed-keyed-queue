@@ -11,9 +11,8 @@
 # `publishLocal` gives a developer and the one the end-to-end suite composes.
 #
 # Tagged with the commit SHA and `latest`: the SHA is what a manifest names, `latest` is what the compose
-# files use so a developer can pull instead of build. Nothing here tags a released version, so pinning
-# today means pinning a SHA — a version tag would have to come from the release workflow, which publishes
-# the Maven artifacts and does not touch the image.
+# files use so a developer can pull instead of build. A released version's tag comes from release.yml, which
+# pushes the image at that version alongside the Maven artifacts, and leaves `latest` here.
 #
 # The package is public without anyone asking for it: published from a public repository with GITHUB_TOKEN,
 # so GHCR links it to the repository and it inherits that visibility. There is no API to change visibility

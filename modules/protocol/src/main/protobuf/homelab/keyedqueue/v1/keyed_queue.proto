@@ -6,12 +6,6 @@ package homelab.keyedqueue.v1;
 
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
-import "scalapb/scalapb.proto";
-
-// Generator options live here rather than in build.sbt so ScalaPB and zio-grpc agree on the package.
-option (scalapb.options) = {
-  flat_package: true
-};
 
 
 // The unit that travels and is stored. The queue name is NOT in here — it is the address a message was
