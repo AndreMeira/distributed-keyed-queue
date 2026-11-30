@@ -1,0 +1,53 @@
+# A Claude review of every pull request, posted as inline comments, in place of Copilot's.
+#
+# The reviewer judges the change against the homelab conventions: the homelab-conventions repository is checked out
+# into .homelab-conventions/, and CLAUDE.md imports its CONVENTIONS.md and REVIEW.md from there. That repository is
+# private, and the built-in token reads only this one, so the checkout uses HOMELAB_CONVENTIONS_KEY: the private half
+# of a read-only deploy key on homelab-conventions, which can read that repository and nothing else. This repository
+# is public, so the reviewer's comments are too; REVIEW.md forbids them quoting the conventions.
+#
+# Runs on the Claude subscription, not API billing: CLAUDE_CODE_OAUTH_TOKEN comes from `claude setup-token`. Posting
+# goes through the Claude GitHub App, which must be installed on this repository; `id-token: write` is how the
+# action gets its token. Claude skips drafts and PRs it already commented on; mention @claude for another review.
+name: claude-review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+# A newer push supersedes a review in progress.
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Check out the homelab conventions
+        uses: actions/checkout@v7
+        with:
+          repository: AndreMeira/homelab-conventions
+          path: .homelab-conventions
+          ssh-key: ${{ secrets.HOMELAB_CONVENTIONS_KEY }}
+          # The key is used once, for this checkout; nothing later needs it in the git config.
+          persist-credentials: false
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          plugin_marketplaces: "https://github.com/anthropics/claude-plugins-official.git"
+          plugins: "code-review@claude-plugins-official"
+          prompt: "/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}"
+          # The inline-comment tool starts only when it is named here.
+          claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
