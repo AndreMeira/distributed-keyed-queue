@@ -22,6 +22,10 @@ concurrency:
 
 jobs:
   review:
+    # Only the repository owner's pull requests are reviewed: each review spends the Claude subscription. A PR from a
+    # fork would get no secrets anyway (the pull_request trigger withholds them, and first-time contributors need
+    # approval to run at all), so this is the explicit form of that, which also saves a run that could only fail.
+    if: github.event.pull_request.author_association == 'OWNER'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
