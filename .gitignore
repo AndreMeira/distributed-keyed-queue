@@ -11,3 +11,6 @@ project/target/
 *.class
 *.log
 .scala-build/
+
+# The homelab conventions, checked out by the review workflow
+.homelab-conventions/
