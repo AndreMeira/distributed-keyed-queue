@@ -32,42 +32,6 @@ import java.time.{ Instant, Duration as JavaDuration }
  */
 object Inbound:
 
-  /**
-   * A request the domain cannot hold: a `v1.EnqueueRequest` without its `message`, a `v1.SettleRequest` whose
-   * `outcomes` hold an unspecified outcome, a duration or a timestamp out of protobuf's range. The caller's to
-   * fix, so the protocol layer answers it with `INVALID_ARGUMENT`.
-   *
-   * Every problem is kept, not only the first, so one round trip tells the caller everything to change.
-   *
-   * @param reasons each problem, as `path: reason`
-   */
-  final case class DecodingError(reasons: Chunk[String]) extends ApplicationError.DecodingError {
-
-    /**
-     * Every problem, in one line.
-     *
-     * @return the reasons, separated by `; `
-     */
-    override def message: String = reasons.mkString("; ")
-  }
-
-  object DecodingError {
-
-    /**
-     * Every problem a partial decode found, each with the field it concerns.
-     *
-     * An `Iterable` rather than a `Chunk` because it is what Chimney's `asEitherErrorPathMessageStrings` hands
-     * over; kept off the public surface for that reason.
-     *
-     * @param errors each problem as Chimney reports it: the path to the field, and what was wrong with it
-     * @return the error carrying them all, each as `path: reason`
-     */
-    private[Inbound] def fromIterable(errors: Iterable[(String, String)]): DecodingError =
-      DecodingError {
-        Chunk.fromIterable(errors.map((path, error) => s"$path: $error"))
-      }
-  }
-
   /** The longest span, either way, a protobuf `Duration` may carry: about ten thousand years. */
   private val maxDurationSeconds: Long = 315576000000L
 
@@ -230,3 +194,39 @@ object Inbound:
     /** @return the domain request, or a [[DecodingError]] when `ttl` is out of protobuf's range */
     def toDomain: Either[DecodingError, RefreshRequest] =
       decoded(request.transformIntoPartial[RefreshRequest])
+
+  /**
+   * A request the domain cannot hold: a `v1.EnqueueRequest` without its `message`, a `v1.SettleRequest` whose
+   * `outcomes` hold an unspecified outcome, a duration or a timestamp out of protobuf's range. The caller's to
+   * fix, so the protocol layer answers it with `INVALID_ARGUMENT`.
+   *
+   * Every problem is kept, not only the first, so one round trip tells the caller everything to change.
+   *
+   * @param reasons each problem, as `path: reason`
+   */
+  final case class DecodingError(reasons: Chunk[String]) extends ApplicationError.DecodingError {
+
+    /**
+     * Every problem, in one line.
+     *
+     * @return the reasons, separated by `; `
+     */
+    override def message: String = reasons.mkString("; ")
+  }
+
+  object DecodingError {
+
+    /**
+     * Every problem a partial decode found, each with the field it concerns.
+     *
+     * An `Iterable` rather than a `Chunk` because it is what Chimney's `asEitherErrorPathMessageStrings` hands
+     * over; kept off the public surface for that reason.
+     *
+     * @param errors each problem as Chimney reports it: the path to the field, and what was wrong with it
+     * @return the error carrying them all, each as `path: reason`
+     */
+    private[Inbound] def fromIterable(errors: Iterable[(String, String)]): DecodingError =
+      DecodingError {
+        Chunk.fromIterable(errors.map((path, error) => s"$path: $error"))
+      }
+  }

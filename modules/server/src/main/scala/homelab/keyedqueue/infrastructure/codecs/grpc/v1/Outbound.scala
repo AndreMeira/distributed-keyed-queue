@@ -39,6 +39,7 @@ object Outbound:
   private given Transformer[QueueName, String]  = identity(_)
   private given Transformer[MessageKey, String] = identity(_)
   private given Transformer[MessageId, String]  = identity(_)
+  private given Transformer[Claim.Ref, String]  = identity(_)
 
   // proto3 has no presence for a scalar, so absence is the empty string — which is what "no claim" looks
   // like in a `v1.DequeueResponse`, and why `deliveries` being empty says the same thing.
@@ -49,8 +50,6 @@ object Outbound:
     case None          => None
     case Some(instant) => Some(instant.transformInto[Timestamp])
   }
-
-  private given Transformer[Claim.Ref, String] = identity(_)
 
   private given Transformer[Chunk[Byte], ByteString] =
     bytes => ByteString.copyFrom(bytes.toArray)
