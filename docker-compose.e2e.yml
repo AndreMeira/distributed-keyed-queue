@@ -56,9 +56,9 @@ services:
         condition: service_healthy
     healthcheck:
       # The image carries a JRE and no gRPC tooling, so this proves the port is bound rather than that
-      # the service answers. `docker compose up --wait` gates on it, and the suite's own first call is
+      # the service answers. `nc -z` because the image is Alpine: busybox has it, and there is no bash. `docker compose up --wait` gates on it, and the suite's own first call is
       # the real readiness check.
-      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/9000'"]
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9000"]
       interval: 2s
       timeout: 3s
       retries: 15

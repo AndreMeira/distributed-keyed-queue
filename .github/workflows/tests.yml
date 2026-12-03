@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # 21 because that is what the service runs on in its image (see build.sbt, dockerBaseImage).
+      # 21, the oldest JVM the published jars must run on; the image runs a newer one (build.sbt, dockerBaseImage).
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
