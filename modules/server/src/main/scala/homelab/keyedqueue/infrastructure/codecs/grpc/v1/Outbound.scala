@@ -39,6 +39,7 @@ object Outbound:
   private given Transformer[QueueName, String]  = identity(_)
   private given Transformer[MessageKey, String] = identity(_)
   private given Transformer[MessageId, String]  = identity(_)
+  private given Transformer[Claim.Ref, String]  = identity(_)
 
   // proto3 has no presence for a scalar, so absence is the empty string — which is what "no claim" looks
   // like in a `v1.DequeueResponse`, and why `deliveries` being empty says the same thing.
@@ -49,8 +50,6 @@ object Outbound:
     case None          => None
     case Some(instant) => Some(instant.transformInto[Timestamp])
   }
-
-  private given Transformer[Claim.Ref, String] = identity(_)
 
   private given Transformer[Chunk[Byte], ByteString] =
     bytes => ByteString.copyFrom(bytes.toArray)
@@ -145,8 +144,10 @@ object Outbound:
      *
      * @return the `v1.AcquireResponse`
      */
-    def toProto: v1.AcquireResponse = response match
-      case AcquireResponse.Unavailable                         => v1.AcquireResponse(acquired = false)
+    def toProto: v1.AcquireResponse = response match {
+      case AcquireResponse.Unavailable =>
+        v1.AcquireResponse(acquired = false)
+
       case AcquireResponse.Granted(receipt, token, until, ttl) =>
         v1.AcquireResponse(
           acquired = true,
@@ -155,6 +156,7 @@ object Outbound:
           Some(until.transformInto[Timestamp]),
           Some(ttl.transformInto[ProtoDuration]),
         )
+    }
 
   extension (response: ReleaseResponse)
     /** @return the `v1.ReleaseResponse` */
@@ -162,7 +164,14 @@ object Outbound:
 
   extension (response: RefreshResponse)
     /** @return the `v1.RefreshResponse`; a lost hold is `renewed = false` with no deadline */
-    def toProto: v1.RefreshResponse = response match
-      case RefreshResponse.Lost                => v1.RefreshResponse(renewed = false)
+    def toProto: v1.RefreshResponse = response match {
+      case RefreshResponse.Lost =>
+        v1.RefreshResponse(renewed = false)
+
       case RefreshResponse.Renewed(until, ttl) =>
-        v1.RefreshResponse(renewed = true, Some(until.transformInto[Timestamp]), Some(ttl.transformInto[ProtoDuration]))
+        v1.RefreshResponse(
+          renewed = true,
+          until.transformInto[Option[Timestamp]],
+          ttl.transformInto[Option[ProtoDuration]],
+        )
+    }
