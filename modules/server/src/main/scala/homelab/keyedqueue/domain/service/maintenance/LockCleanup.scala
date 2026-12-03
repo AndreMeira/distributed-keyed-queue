@@ -31,28 +31,30 @@ final class LockCleanup(store: LockStore, config: LockCleanup.Config):
    * @return never completes on its own; the schedule has no end
    */
   def run: UIO[Unit] =
-    pass.repeat(Schedule.spaced(config.interval).unit)
+    trim.repeat(Schedule.spaced(config.interval).unit)
 
   /**
-   * One trim, repeated while full.
+   * Trim abandoned holds: one call to the store, repeated at once while a call comes back full.
    *
-   * @return noop; a failure is recorded by the store's trace and the loop continues, because a store that is
-   *         briefly unavailable is not a reason to stop cleaning for ever
+   * @return noop; a failed call ends the trim, its failure recorded by the store's trace, and the loop continues
+   *         at the next interval
    */
-  private def pass: UIO[Unit] =
-    store.trim(config.grace, config.limit).flatMap(trimmed).ignore
+  private def trim: UIO[Unit] =
+    store.trim(config.grace, config.limit)
+      .repeatWhile(continueTrimming)
+      .ignore
 
   /**
-   * Trim again at once when the pass was full.
+   * Whether to trim again at once.
    *
-   * A full pass means there is more waiting; it does not wait for the next tick. `nonEmpty` keeps a
-   * non-positive limit from turning an empty pass into an immediate one, for ever.
+   * A full call means there may be more to remove right now. `nonEmpty` keeps a non-positive limit from turning an
+   * empty call into an immediate one, for ever.
    *
-   * @param freed the locks the pass freed
-   * @return noop, once nothing more is due
+   * @param freed the locks the call freed
+   * @return true when the call freed a full `limit` of holds, so another call follows at once
    */
-  private def trimmed(freed: Chunk[LockName]): UIO[Unit] =
-    pass.when(freed.nonEmpty && freed.size >= config.limit).unit
+  private def continueTrimming(freed: Chunk[LockName]): Boolean =
+    freed.nonEmpty && freed.size >= config.limit
 
 
 object LockCleanup:
