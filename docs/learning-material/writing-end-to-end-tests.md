@@ -200,8 +200,9 @@ catch, and it is why this one paid for itself on its first run.
 
 - **Health-checking a gRPC port.** `echo > /dev/tcp/host/9000` proves the port is bound and also writes a
   newline that gRPC rejects as a corrupt HTTP/2 preface — a stack trace every two seconds, drowning the log
-  you will need later. `</dev/tcp/host/9000` opens the socket and writes nothing. The general rule: a
-  health check should not *speak*, or it must speak the protocol properly.
+  you will need later. `</dev/tcp/host/9000` opens the socket and writes nothing, but needs bash, which the
+  Alpine image does not have; the compose files use busybox's `nc -z`, which also connects and writes
+  nothing. The general rule: a health check should not *speak*, or it must speak the protocol properly.
 - **`--wait` only waits for the healthcheck.** A bound port is not an answering service, so the suite still
   retries a cheap real call (a heartbeat naming nothing) before the first test.
 - **ZIO's `Chunk#zip` flattens tuples.** `Chunk[(A, B)].zip(Chunk[(A, B)])` gives you `Chunk[(A, B, A, B)]`

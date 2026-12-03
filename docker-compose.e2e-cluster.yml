@@ -71,7 +71,7 @@ services:
       cluster-init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/9000'"]
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9000"]
       interval: 2s
       timeout: 3s
       retries: 15

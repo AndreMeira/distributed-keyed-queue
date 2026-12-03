@@ -2,7 +2,7 @@
 title: "CI: what runs on a pull request, on main, and on a release"
 type: architecture
 status: current
-updated: 2026-11-29
+updated: 2026-12-03
 tags: [ci, github-actions, sbt, buf, docker, ghcr, release, github-packages, rust, cargo]
 ---
 
@@ -78,7 +78,10 @@ The crate is not released by `release.yml`: a git tag is its release.
    `latest`, which the compose files use so a developer can pull instead of build.
 
 The image is built by sbt-native-packager, not by a Dockerfile, so it is the same image `sbt server/Docker/publishLocal`
-gives a developer and the one the end-to-end suite composes.
+gives a developer and the one the end-to-end suite composes. It is a Java 25 JRE on Alpine (`eclipse-temurin:25-jre-alpine`),
+published for **amd64 and arm64** under one tag: `dockerBuildxPlatforms` makes `Docker/publish` run
+`docker buildx build --push`, and the workflow sets up QEMU and buildx first, because the runner is amd64.
+`Docker/publishLocal` builds for the host's architecture only.
 
 ## On a release: `release.yml`
 

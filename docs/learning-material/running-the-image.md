@@ -2,7 +2,7 @@
 title: "Running dkq: pulling the image, and a Kubernetes deployment"
 type: learning-material
 status: current
-updated: 2026-11-29
+updated: 2026-12-03
 tags: [docker, ghcr, kubernetes, deployment, operations, configuration]
 ---
 
@@ -21,6 +21,10 @@ with the commit SHA and `latest`, and by `release.yml` on every release, tagged 
 ```bash
 docker pull ghcr.io/andremeira/distributed-keyed-queue:latest
 ```
+
+It is published for **amd64 and arm64** under one tag, so Docker pulls the one that matches the host: an
+Apple Silicon Mac or an arm64 node runs it natively. It is a Java 25 JRE on Alpine, with no bash and no gRPC
+tooling; busybox's `nc` is there for a port probe.
 
 That is the whole story: the package is public, so no credential. Worth contrasting with the Maven
 artifacts, which GitHub Packages serves only to authenticated callers whatever their visibility — a

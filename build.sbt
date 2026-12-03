@@ -211,7 +211,7 @@ lazy val server = project
   // JavaAppPackaging + DockerPlugin so `sbt server/Docker/publishLocal` produces the image the end-to-end
   // suite deploys. The service has no hand-written Dockerfile on purpose: the image a developer tests is
   // then the image sbt built, with no second definition of the entry point to keep in step.
-  .enablePlugins(JavaAppPackaging, DockerPlugin, JavaAgent)
+  .enablePlugins(JavaAppPackaging, AshScriptPlugin, DockerPlugin, JavaAgent)
   .settings(
     name                                      := "distributed-keyed-queue-server",
     // The deployable ships as an image, not a jar — nothing should depend on it.
@@ -223,8 +223,14 @@ lazy val server = project
     // compose files spell it out in full: one name, whether it was built here or pulled.
     dockerRepository                          := Some("ghcr.io"),
     dockerUsername                            := Some("andremeira"),
-    // Pinned to a JRE newer than any JDK likely to build this: class files travel forward, not back.
-    dockerBaseImage                           := "eclipse-temurin:21-jre",
+    // A JRE on Alpine, newer than any JDK likely to build this: class files travel forward, not back. Alpine has
+    // no bash, which is why `AshScriptPlugin` above: the start script is written for its `ash`, and keeps the
+    // `-javaagent:` flag sbt-javaagent adds.
+    dockerBaseImage                           := "eclipse-temurin:25-jre-alpine",
+    // Both architectures, so the image runs natively on an arm64 host as well as on amd64. Only `Docker/publish`
+    // uses it, through `docker buildx build --push`; `Docker/publishLocal` still builds for the host alone, which
+    // is what the end-to-end suite runs.
+    dockerBuildxPlatforms                     := Seq("linux/amd64", "linux/arm64"),
     dockerExposedPorts                        := Seq(9000),
     // `:latest` as well as the version, so docker-compose.e2e.yml names an image that does not change
     // every time the version does.
