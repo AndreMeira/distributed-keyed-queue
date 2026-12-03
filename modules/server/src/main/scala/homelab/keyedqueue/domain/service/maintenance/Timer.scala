@@ -4,6 +4,8 @@ package homelab.keyedqueue.domain.service.maintenance
 import homelab.common.flow.TimeLatch
 import zio.*
 
+import java.time.Instant
+
 
 /**
  * When the next scheduled message may be due: a one-shot latch, swapped for a fresh one each time it fires, and
@@ -42,6 +44,18 @@ final class Timer(latch: Ref[TimeLatch], ticks: Queue[Unit], config: Timer.Confi
     for
       current <- latch.get
       _       <- current.triggerIn(delay.max(config.floor))
+    yield ()
+
+  /**
+   * Fire no later than `at`, and no sooner than the floor from now.
+   *
+   * @param at when, at the latest; an instant in the past, or closer than the floor, means one floor from now
+   * @return noop
+   */
+  def triggerAt(at: Instant): UIO[Unit] =
+    for
+      now <- Clock.instant
+      _   <- triggerIn(Duration.fromInterval(now, at))
     yield ()
 
   /**

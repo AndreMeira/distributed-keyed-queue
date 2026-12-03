@@ -31,6 +31,7 @@ object RedisQueueStoreScheduleSpec extends ZIOSpecDefault:
           key     = MessageKey("k1")
           taken  <- store.schedule(scheduled(queue, key, "m1", 300.millis))
           early  <- store.moveDue(limit)
+          read   <- Clock.instant
           before <- store.attemptClaim(queue, 1)
           _      <- ZIO.sleep(400.millis)
           late   <- store.moveDue(limit)
@@ -38,9 +39,10 @@ object RedisQueueStoreScheduleSpec extends ZIOSpecDefault:
         yield assertTrue(
           taken == QueueStore.Scheduled(scheduled = true, dueIn = 300.millis),
           early.moved == 0,
-          // At most the delay plus the rounding: a due time is recorded with the store clock rounded up, and a move
-          // measures what is left with it rounded down, so the two may differ by up to a millisecond, late not early.
-          early.nextDueIn.exists(_ <= 300.millis + rounding),
+          // No later than the delay plus the rounding after the move returned: what is left is measured on the store's
+          // clock alone, and counted from before the call. A due time is recorded with the store clock rounded up, and
+          // a move measures what is left with it rounded down, so the two may differ by up to a millisecond.
+          early.nextDueAt.exists(!_.isAfter(read.plus(300.millis + rounding))),
           before.isEmpty,
           late.moved == 1,
           after.map(Helper.body).contains(Chunk("m1")),
@@ -153,7 +155,8 @@ object RedisQueueStoreScheduleSpec extends ZIOSpecDefault:
           store <- ZIO.service[QueueStore]
           _     <- store.schedule(scheduled(QueueName("schedule-next"), MessageKey("k1"), "m1", 5.seconds))
           moved <- store.moveDue(limit)
-        yield assertTrue(moved.nextDueIn.exists(_ <= 5.seconds + rounding))
+          read  <- Clock.instant
+        yield assertTrue(moved.nextDueAt.exists(!_.isAfter(read.plus(5.seconds + rounding))))
       },
     ) @@ RedisSpecSupport.Aspect.init @@ SpecHelper.Aspect.common
   }.provideSomeShared[Scope](RedisSpecSupport.config(2.seconds) >+> RedisSpecSupport.layer)

@@ -157,10 +157,10 @@ object QueueStore:
    * @param discarded how many were dropped because their id was still in the key's backlog (`KeepFirst`), or
    *                  because their content was the one already there (`Replace`)
    * @param full whether a part of the store hit the limit, so more may be due right now
-   * @param nextDueIn how long until the next scheduled message falls due, on the store's clock; absent when
-   *                  nothing is scheduled
+   * @param nextDueAt when the next scheduled message falls due, on this service's clock and never later than the
+   *                  real due time; absent when nothing is scheduled
    */
-  final case class Moved(moved: Int, discarded: Int, full: Boolean, nextDueIn: Option[Duration])
+  final case class Moved(moved: Int, discarded: Int, full: Boolean, nextDueAt: Option[Instant])
 
   /**
    * What one sweep repaired.
@@ -177,6 +177,7 @@ object QueueStore:
    *
    * @param released how many held-back keys had their backoff end
    * @param full whether a part of the store hit the limit, so more may have ended right now
-   * @param nextDueIn how long until the next backoff ends, on the store's clock; absent when none is pending
+   * @param nextDueAt when the next backoff ends, on this service's clock and never later than the real end; absent
+   *                  when none is pending
    */
-  final case class Released(released: Int, full: Boolean, nextDueIn: Option[Duration])
+  final case class Released(released: Int, full: Boolean, nextDueAt: Option[Instant])

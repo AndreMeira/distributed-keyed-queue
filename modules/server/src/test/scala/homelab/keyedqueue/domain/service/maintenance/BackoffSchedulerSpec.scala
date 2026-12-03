@@ -8,6 +8,8 @@ import homelab.keyedqueue.domain.service.usecase.queue.InMemoryQueueStore
 import zio.*
 import zio.test.*
 
+import java.time.Instant
+
 
 /**
  * The backoff scheduler over an in-memory store whose answers a test queues up, and a real timer on the `TestClock`:
@@ -27,7 +29,7 @@ object BackoffSchedulerSpec extends ZIOSpecDefault:
     test("it asks the timer for a tick when the store says the next backoff ends") {
       for
         store <- InMemoryQueueStore.make
-        _     <- store.releasesWith(Right(QueueStore.Released(0, full = false, nextDueIn = Some(10.seconds))))
+        _     <- store.releasesWith(Right(QueueStore.Released(0, full = false, nextDueAt = Some(Instant.EPOCH.plusSeconds(10)))))
         _     <- releasing(store)
         _     <- releasedTimes(store, 1)
         _     <- TestClock.adjust(9.seconds)
@@ -39,8 +41,8 @@ object BackoffSchedulerSpec extends ZIOSpecDefault:
     test("a full call is repeated at once, without waiting for a tick") {
       for
         store <- InMemoryQueueStore.make
-        _     <- store.releasesWith(Right(QueueStore.Released(100, full = true, nextDueIn = None)))
-        _     <- store.releasesWith(Right(QueueStore.Released(1, full = false, nextDueIn = None)))
+        _     <- store.releasesWith(Right(QueueStore.Released(100, full = true, nextDueAt = None)))
+        _     <- store.releasesWith(Right(QueueStore.Released(1, full = false, nextDueAt = None)))
         _     <- releasing(store)
         _     <- releasedTimes(store, 2)
       yield assertCompletes

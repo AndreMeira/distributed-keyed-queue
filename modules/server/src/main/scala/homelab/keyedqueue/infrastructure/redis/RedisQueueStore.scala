@@ -6,7 +6,7 @@ import homelab.keyedqueue.domain.model.queue.{ Claim, Grant, ScheduledSubmission
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.infrastructure.codecs.storage.StoredMessage
 import homelab.keyedqueue.domain.types.*
-import homelab.keyedqueue.infrastructure.redis.keys.{ BackoffKeys, KeyLayout, QueueKeys, ScheduleKeys }
+import homelab.keyedqueue.infrastructure.redis.keys.{ KeyLayout, QueueKeys }
 import homelab.keyedqueue.infrastructure.redis.script.QueueScripts
 import homelab.keyedqueue.infrastructure.redis.script.queue.{ BackoffScript, ClaimScript, MoveScript, RenewScript }
 import zio.*
@@ -144,8 +144,10 @@ final class RedisQueueStore(
    * reachable ones' next due time instead would only matter on a cluster with a node down, which is outside the
    * scope DKQ assumes (`docs/research/tick-driven-mover.md`).
    *
-   * Each partition's next due time is "in X ms" as of its own reply; by the time the last reply arrives the
-   * earlier ones have aged, so each is shortened by the time elapsed since it was read.
+   * Each partition's next due time is "in X ms" as of when its script ran, on the store's clock. It is counted from
+   * when the calls were sent, on this service's clock: every script runs after its call is sent, so the instant
+   * reported is never later than the real next due time, and early by at most the time a call took to reach its
+   * script.
    *
    * @param limit the most entries one partition's call moves
    * @return the partitions' results combined; aborts with the first partition's failure when any failed
@@ -154,57 +156,33 @@ final class RedisQueueStore(
     monitor.trace("RedisQueueStore.moveDue"):
       connection.provide:
         for
-          results <- ZIO.partitionPar(layout.schedules)(moveIn(limit)).withParallelism(layout.partitions)
-          now     <- Clock.instant
-          moved   <- combined(results, now)
-        yield moved
+          sent    <- Clock.instant
+          results <- ZIO.validatePar(layout.schedules)(scripts.move.execute(_, limit))
+                       .withParallelism(layout.partitions)
+                       .mapError(_.head)
+        yield moved(sent, results)
 
   /**
-   * One partition's move, with the local time its reply arrived.
+   * The partitions' answers as one move: counts summed, full if any partition was, and the earliest next due time.
    *
-   * @param limit the most entries to move
-   * @param keys the partition's schedule keys
-   * @return what the partition's call did, and when its answer was read; aborts with `RedisFailure` when it fails
+   * @param sent when the calls were sent, which each answer's next due time is counted from
+   * @param outputs every partition's answer
+   * @return what the move did across every partition
    */
-  private def moveIn(limit: Int)(keys: ScheduleKeys): ZIO[Connection.Commands, RedisFailure, (MoveScript.Output, Instant)] =
-    scripts.move.execute(keys, limit).zip(Clock.instant)
-
-  /**
-   * The partitions' results as one, or the first failure when any partition failed.
-   *
-   * @param results the failures, then the partitions' answers with the time each was read
-   * @param now the time the last of them was in, which each answer's next due time is aged to
-   * @return the combined result; aborts with the first failure when there is one
-   */
-  private def combined(
-    results: (Iterable[RedisFailure], Iterable[(MoveScript.Output, Instant)]),
-    now: Instant,
-  ): IO[RedisFailure, QueueStore.Moved] =
-    val (failures, answers) = results
-    failures.headOption match
-      case Some(failure) => ZIO.fail(failure)
-      case None          => ZIO.succeed(answers.foldLeft(QueueStore.Moved(0, 0, false, None))(add(now)))
-
-  /**
-   * One partition's answer added to the total, its next due time aged to `now`.
-   *
-   * @param now the time the total is as of
-   * @param total what the partitions so far did
-   * @param answer one more partition's answer, and when it was read
-   * @return the total with it: counts summed, full if any was, and the earliest next due time
-   */
-  private def add(now: Instant)(total: QueueStore.Moved, answer: (MoveScript.Output, Instant)): QueueStore.Moved =
-    val (output, read) = answer
-    QueueStore.Moved(
-      moved = total.moved + output.moved,
-      discarded = total.discarded + output.discarded,
-      full = total.full || output.full,
-      nextDueIn = earliest(total.nextDueIn, aged(output.nextDueIn, Duration.fromInterval(read, now))),
-    )
+  private def moved(sent: Instant, outputs: Chunk[MoveScript.Output]): QueueStore.Moved =
+    outputs.foldLeft(QueueStore.Moved(0, 0, false, None)) { (total, output) =>
+      QueueStore.Moved(
+        moved = total.moved + output.moved,
+        discarded = total.discarded + output.discarded,
+        full = total.full || output.full,
+        nextDueAt = earliest(total.nextDueAt, dueAt(sent, output.nextDueIn)),
+      )
+    }
 
   /**
    * One `backoff` call per partition, all of them at once and every one tried even when another fails, as for
-   * [[moveDue]], and all or nothing as it is; each partition's next end is aged to when the last reply arrived.
+   * [[moveDue]], and all or nothing as it is; each partition's next end is counted from when the calls were sent,
+   * as for [[moveDue]].
    *
    * @param limit the most backoffs one partition's call releases
    * @return the partitions' results combined; aborts with the first partition's failure when any failed
@@ -213,75 +191,50 @@ final class RedisQueueStore(
     monitor.trace("RedisQueueStore.releaseDue"):
       connection.provide:
         for
-          results  <- ZIO.partitionPar(layout.backoffs)(releaseIn(limit)).withParallelism(layout.partitions)
-          now      <- Clock.instant
-          released <- releasedAll(results, now)
-        yield released
+          sent    <- Clock.instant
+          results <- ZIO.validatePar(layout.backoffs)(scripts.backoff.execute(_, limit))
+                       .withParallelism(layout.partitions)
+                       .mapError(_.head)
+        yield released(sent, results)
 
   /**
-   * One partition's release, with the local time its reply arrived.
+   * The partitions' answers as one release: counts summed, full if any partition was, and the earliest next end.
    *
-   * @param limit the most backoffs to release
-   * @param keys the partition's backoff keys
-   * @return what the partition's call did, and when its answer was read; aborts with `RedisFailure` when it fails
+   * @param sent when the calls were sent, which each answer's next end is counted from
+   * @param outputs every partition's answer
+   * @return what the release did across every partition
    */
-  private def releaseIn(limit: Int)(keys: BackoffKeys): ZIO[Connection.Commands, RedisFailure, (BackoffScript.Output, Instant)] =
-    scripts.backoff.execute(keys, limit).zip(Clock.instant)
+  private def released(sent: Instant, outputs: Chunk[BackoffScript.Output]): QueueStore.Released =
+    outputs.foldLeft(QueueStore.Released(0, false, None)) { (total, output) =>
+      QueueStore.Released(
+        released = total.released + output.released,
+        full = total.full || output.full,
+        nextDueAt = earliest(total.nextDueAt, dueAt(sent, output.nextDueIn)),
+      )
+    }
 
   /**
-   * The partitions' releases as one, or the first failure when any partition failed.
+   * A partition's next due time as an instant, counted from when its call was sent.
    *
-   * @param results the failures, then the partitions' answers with the time each was read
-   * @param now the time the last of them was in, which each answer's next end is aged to
-   * @return the combined result; aborts with the first failure when there is one
+   * @param sent when the call was sent
+   * @param nextDueIn the delay the partition reported, as of when its script ran, if any
+   * @return the instant, never later than the real due time; `None` when there was none
    */
-  private def releasedAll(
-    results: (Iterable[RedisFailure], Iterable[(BackoffScript.Output, Instant)]),
-    now: Instant,
-  ): IO[RedisFailure, QueueStore.Released] =
-    val (failures, answers) = results
-    failures.headOption match
-      case Some(failure) => ZIO.fail(failure)
-      case None          => ZIO.succeed(answers.foldLeft(QueueStore.Released(0, false, None))(addReleased(now)))
-
-  /**
-   * One partition's release added to the total, its next end aged to `now`.
-   *
-   * @param now the time the total is as of
-   * @param total what the partitions so far did
-   * @param answer one more partition's answer, and when it was read
-   * @return the total with it: counts summed, full if any was, and the earliest next end
-   */
-  private def addReleased(now: Instant)(total: QueueStore.Released, answer: (BackoffScript.Output, Instant)): QueueStore.Released =
-    val (output, read) = answer
-    QueueStore.Released(
-      released = total.released + output.released,
-      full = total.full || output.full,
-      nextDueIn = earliest(total.nextDueIn, aged(output.nextDueIn, Duration.fromInterval(read, now))),
-    )
-
-  /**
-   * A next due time shortened by the time that has passed since it was read.
-   *
-   * @param nextDueIn the delay as read, if any
-   * @param elapsed how long ago it was read
-   * @return the delay that remains, never negative; `None` when there was none
-   */
-  private def aged(nextDueIn: Option[Duration], elapsed: Duration): Option[Duration] =
+  private def dueAt(sent: Instant, nextDueIn: Option[Duration]): Option[Instant] =
     nextDueIn match
-      case Some(delay) => Some((delay minus elapsed).max(Duration.Zero))
+      case Some(delay) => Some(sent.plus(delay))
       case None        => None
 
   /**
-   * The earlier of two optional delays.
+   * The earlier of two optional instants.
    *
    * @param left one
    * @param right the other
    * @return the earlier, or whichever is present, or `None`
    */
-  private def earliest(left: Option[Duration], right: Option[Duration]): Option[Duration] =
+  private def earliest(left: Option[Instant], right: Option[Instant]): Option[Instant] =
     (left, right) match
-      case (Some(a), Some(b)) => Some(a.min(b))
+      case (Some(a), Some(b)) => Some(if a.isBefore(b) then a else b)
       case (Some(a), None)    => Some(a)
       case (None, other)      => other
 
