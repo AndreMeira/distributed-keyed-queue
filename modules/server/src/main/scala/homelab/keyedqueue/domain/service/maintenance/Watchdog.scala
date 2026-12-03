@@ -53,27 +53,27 @@ final class Watchdog(store: QueueStore, config: Watchdog.Config, queues: Ref[Set
     queues.get.flatMap(ZIO.foreachDiscard(_)(sweep))
 
   /**
-   * Sweep one queue until it is quiet.
+   * Sweep one queue until it is quiet: one call to the store, repeated at once while a call comes back full.
    *
    * @param queue the queue to repair
-   * @return noop
+   * @return noop; a failed call ends the sweep of this queue, its failure recorded by the store's trace
    */
   private def sweep(queue: QueueName): UIO[Unit] =
-    store.sweep(queue, config.sweepLimit).flatMap(swept(queue)).ignore
+    store.sweep(queue, config.sweepLimit)
+      .repeatWhile(continueSweeping)
+      .ignore
 
   /**
-   * Sweep again at once when the pass was full.
+   * Whether to sweep the queue again at once.
    *
-   * A full pass means there is more waiting; it does not wait for the next tick. `touched > 0` keeps a
-   * non-positive limit from turning an empty pass into an immediate one, for ever.
+   * A full call means there is more to repair right now. `nonEmpty` keeps a non-positive limit from turning an
+   * empty call into an immediate one, for ever.
    *
-   * @param queue the queue just swept
-   * @param result what the pass repaired
-   * @return noop, once the queue is quiet
+   * @param result what the call repaired
+   * @return true when the call reclaimed a full `sweepLimit` of keys, so another call follows at once
    */
-  private def swept(queue: QueueName)(result: QueueStore.Swept): UIO[Unit] =
-    val touched = result.reclaimed.size
-    sweep(queue).when(touched > 0 && touched >= config.sweepLimit).unit
+  private def continueSweeping(result: QueueStore.Swept): Boolean =
+    result.reclaimed.nonEmpty && result.reclaimed.size >= config.sweepLimit
 
 
 object Watchdog:
