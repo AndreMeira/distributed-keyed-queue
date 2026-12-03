@@ -2,7 +2,7 @@
 title: "Scheduling — a message that becomes claimable after a delay, and what moves it"
 type: architecture
 status: current
-updated: 2026-11-28
+updated: 2026-12-03
 tags: [schedule, delayed-delivery, timer, scheduler, redis, lua, lateness]
 ---
 
@@ -139,9 +139,9 @@ other messages): the key then becomes claimable when that claim is settled or re
 
 ## Observability
 
-Each call the schedulers make to the store is measured, as `MessageScheduler.move` and `BackoffScheduler.release` (count,
-latency, failures), and `RedisQueueStore.schedule`, `moveDue` and `releaseDue` are traced. Nothing
-finer is recorded, not even what a pass moved and discarded: per-message counts or a lateness histogram would take a metrics system of their own
+Each move and each release is measured, as `MessageScheduler.move` and `BackoffScheduler.release` (count and
+latency), its repeats included: the unit a caller would ask for. `RedisQueueStore.schedule`, `moveDue` and
+`releaseDue` are traced, and those traces are where a failed call is recorded. Nothing finer is recorded, not even what a pass moved and discarded: per-message counts or a lateness histogram would take a metrics system of their own
 ([`observability.md`](observability.md)).
 
 ## Memory and durability
