@@ -6,7 +6,7 @@ import com.google.protobuf.duration.Duration as ProtoDuration
 import com.google.protobuf.timestamp.Timestamp
 import homelab.common.error.ApplicationError
 import homelab.keyedqueue.domain.model.queue.{ Message, OnDuplicate }
-import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
+import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import homelab.keyedqueue.domain.request.queue.{ DequeueRequest, EnqueueRequest, HeartbeatRequest, ScheduleRequest, SettleRequest }
 import homelab.keyedqueue.domain.request.lock.*
 import homelab.keyedqueue.domain.types.*
@@ -122,9 +122,9 @@ object Inbound:
     case other                                  => fail(s"an on_duplicate this service knows is required, got ${other.value}")
 
   /** A settle that does not say what the consumer decided cannot be acted on. */
-  private given PartialTransformer[v1.Outcome, Verdict] = PartialTransformer:
-    case v1.Outcome.OUTCOME_DONE   => succeed(Verdict.Done)
-    case v1.Outcome.OUTCOME_FAILED => succeed(Verdict.Failed)
+  private given PartialTransformer[v1.Outcome, Result] = PartialTransformer:
+    case v1.Outcome.OUTCOME_DONE   => succeed(Result.Done)
+    case v1.Outcome.OUTCOME_FAILED => succeed(Result.Failed)
     case other                     => fail(s"an outcome is required, got ${other.name}")
 
   /**

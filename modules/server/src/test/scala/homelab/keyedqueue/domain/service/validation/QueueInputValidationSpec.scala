@@ -6,7 +6,7 @@ import homelab.common.error.ValidationError
 import homelab.common.orFail
 import homelab.keyedqueue.SpecHelper.Helper
 import homelab.keyedqueue.domain.error.InvalidInput
-import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
+import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import homelab.keyedqueue.domain.model.queue.{ Claim, Demand, Message, OnDuplicate, Renewal, ScheduledSubmission, Settlement, Submission }
 import homelab.keyedqueue.domain.request.lock.*
 import homelab.keyedqueue.domain.request.queue.SettleRequest.MessageOutcome
@@ -30,11 +30,11 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
 
   def spec: Spec[TestEnvironment & Scope, Any] = suite("QueueInputValidation")(
     test("a settle naming an empty id, or the same id twice, is refused") {
-      val empty = SettleRequest(receipt, Chunk(MessageOutcome("", Verdict.Done)), Duration.Zero)
+      val empty = SettleRequest(receipt, Chunk(MessageOutcome("", Result.Done)), Duration.Zero)
       val twice =
         SettleRequest(
           receipt,
-          Chunk(MessageOutcome("m1", Verdict.Done), MessageOutcome("m1", Verdict.Done)),
+          Chunk(MessageOutcome("m1", Result.Done), MessageOutcome("m1", Result.Done)),
           Duration.Zero,
         )
       assertTrue(
@@ -46,7 +46,7 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
       // The distinction the use case used to blur: a string that was never a receipt is a caller's bug,
       // while a receipt whose claim has been revoked is a race it lost. Only the second is `Stale`, and
       // only the store can answer it.
-      val forged = SettleRequest("not-a-receipt", Chunk(MessageOutcome("m1", Verdict.Done)), Duration.Zero)
+      val forged = SettleRequest("not-a-receipt", Chunk(MessageOutcome("m1", Result.Done)), Duration.Zero)
       assertTrue(validation.parse(forged).toEither == Left(NonEmptyChunk(InvalidInput.UnreadableReceipt)))
     },
     test("a garbled receipt and an empty batch are reported together") {
@@ -59,7 +59,7 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
     test("a garbled receipt does not hide a bad id") {
       // The reason the parse is one `validate` and not a gate in front of another: staged, the receipt
       // would fail first and the caller would never hear about the id until it had fixed the receipt.
-      val both = SettleRequest("not-a-receipt", Chunk(MessageOutcome("", Verdict.Done)), Duration.Zero)
+      val both = SettleRequest("not-a-receipt", Chunk(MessageOutcome("", Result.Done)), Duration.Zero)
       assertTrue(
         validation.parse(both).toEither ==
           Left(NonEmptyChunk(InvalidInput.UnreadableReceipt, InvalidInput.EmptyDiscardId))
@@ -79,7 +79,7 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
       val request =
         SettleRequest(
           receipt,
-          Chunk(MessageOutcome("m1", Verdict.Done), MessageOutcome("m2", Verdict.Failed)),
+          Chunk(MessageOutcome("m1", Result.Done), MessageOutcome("m2", Result.Failed)),
           Duration.Zero,
         )
       val parsed  = validation.parse(request).toEither
@@ -88,8 +88,8 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
           Settlement(
             claim,
             NonEmptyChunk(
-              Settlement.Outcome(MessageId("m1"), Verdict.Done),
-              Settlement.Outcome(MessageId("m2"), Verdict.Failed),
+              Settlement.Outcome(MessageId("m1"), Result.Done),
+              Settlement.Outcome(MessageId("m2"), Result.Failed),
             ),
             None,
           )
@@ -97,7 +97,7 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
       )
     },
     test("a backoff a caller did ask for survives the parse") {
-      val request = SettleRequest(receipt, Chunk(MessageOutcome("m1", Verdict.Failed)), 5.seconds)
+      val request = SettleRequest(receipt, Chunk(MessageOutcome("m1", Result.Failed)), 5.seconds)
       assertTrue(validation.parse(request).toEither.map(_.retryAfter) == Right(Some(5.seconds)))
     },
     test("a backoff beyond the ceiling is clamped to it, not refused: the settle's acknowledgements still land") {
@@ -221,7 +221,7 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
     },
     test("a settle whose receipt names a queue holding a colon is refused as unreadable") {
       val forged = Claim(QueueName("jobs:msgs:a"), MessageKey("k1"), Token(1)).reference
-      val parsed = validation.parse(SettleRequest(forged, Chunk(MessageOutcome("m1", Verdict.Done)), Duration.Zero))
+      val parsed = validation.parse(SettleRequest(forged, Chunk(MessageOutcome("m1", Result.Done)), Duration.Zero))
       assertTrue(parsed.toEither == Left(NonEmptyChunk(InvalidInput.UnreadableReceipt)))
     },
     test("a dequeue that will not wait is refused, and so is one that never said") {
@@ -288,7 +288,7 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
      * @return the request
      */
     def nack(wait: Duration): SettleRequest =
-      SettleRequest(receipt, Chunk(MessageOutcome("m1", Verdict.Failed)), wait)
+      SettleRequest(receipt, Chunk(MessageOutcome("m1", Result.Failed)), wait)
 
     /** The claim a settle names, and the receipt a consumer would have been handed for it. */
     val claim   = Claim(QueueName("jobs"), MessageKey("k1"), Token(1))

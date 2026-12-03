@@ -2,7 +2,7 @@ package homelab.keyedqueue.infrastructure.redis.script
 
 
 import homelab.keyedqueue.domain.model.queue.{ Message, OnDuplicate }
-import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
+import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.types.*
 import homelab.keyedqueue.infrastructure.codecs.storage.StoredMessage
@@ -79,7 +79,7 @@ object Codecs {
   /**
    * Everything a settle may touch, then the claim that authorises it and what became of which message.
    *
-   * The outcomes are flattened pairwise — id, then verdict — because a Lua script reads ARGV positionally
+   * The outcomes are flattened pairwise — id, then result — because a Lua script reads ARGV positionally
    * and has no other way to be handed a list of pairs.
    */
   given settleInput: LuaScript.Input.Encoder[SettleScript.Input] = settle =>
@@ -106,7 +106,7 @@ object Codecs {
       ) ++ settle.settlement.outcomes.toChunk.flatMap(outcome =>
         Chunk(
           Encoder.utf8(outcome.messageId),
-          Encoder.utf8(if outcome.verdict == Verdict.Done then "ack" else "nack"),
+          Encoder.utf8(if outcome.result == Result.Done then "ack" else "nack"),
         )
       )).toArray,
     )

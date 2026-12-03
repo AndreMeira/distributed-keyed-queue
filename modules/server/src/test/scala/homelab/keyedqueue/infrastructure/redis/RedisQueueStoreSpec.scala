@@ -4,7 +4,7 @@ package homelab.keyedqueue.infrastructure.redis
 import homelab.common.error.ApplicationError
 import homelab.keyedqueue.SpecHelper
 import homelab.keyedqueue.SpecHelper.Helper
-import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
+import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import homelab.keyedqueue.domain.model.queue.{ Claim, Grant, Message, OnDuplicate, Settlement, Submission }
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.types.*
@@ -148,10 +148,10 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           _       <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), OnDuplicate.KeepFirst)))
           held    <- worker.attemptClaim(queue, 2)
           batch    = held.get
-          first   <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(batch.messages(0).id -> Verdict.Done)))
+          first   <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(batch.messages(0).id -> Result.Done)))
           // Still owed the second, so the key is nobody else's yet.
           blocked <- worker.attemptClaim(queue, 1)
-          second  <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(batch.messages(1).id -> Verdict.Done)))
+          second  <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(batch.messages(1).id -> Result.Done)))
           after   <- worker.attemptClaim(queue, 1)
         yield assertTrue(first, second, blocked.isEmpty, after.isEmpty) // nothing left, so nothing to claim
       },
@@ -167,10 +167,10 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           held   <- worker.attemptClaim(queue, 4)
           batch   = held.get
           by      = batch.messages.map(owned => Helper.cargo(owned.message) -> owned.id).toMap
-          _      <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(by("1") -> Verdict.Done)))
-          _      <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(by("2") -> Verdict.Failed)))
-          _      <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(by("4") -> Verdict.Done)))
-          _      <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(by("3") -> Verdict.Failed)))
+          _      <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(by("1") -> Result.Done)))
+          _      <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(by("2") -> Result.Failed)))
+          _      <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(by("4") -> Result.Done)))
+          _      <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(by("3") -> Result.Failed)))
           again  <- worker.attemptClaim(queue, 5)
         yield assertTrue(
           again.map(Helper.body).contains(Chunk("2", "3", "5")),                // producer order, whatever order they were settled in
@@ -189,7 +189,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           applied <- worker.settle(
                        Helper.settlement(
                          batch.claim,
-                         NonEmptyChunk(MessageId("b") -> Verdict.Done, MessageId("nowhere") -> Verdict.Done),
+                         NonEmptyChunk(MessageId("b") -> Result.Done, MessageId("nowhere") -> Result.Done),
                        )
                      )
           // Still owed "a", so the claim is alive and the key is still held.
@@ -237,7 +237,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           held   <- worker.attemptClaim(queue, 2)
           batch   = held.get
           // Nack the first with a backoff; the second stays owed, so the claim lives on.
-          _      <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(batch.messages(0).id -> Verdict.Failed), 1.second))
+          _      <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(batch.messages(0).id -> Result.Failed), 1.second))
           // Let the lease lapse and the backoff fall due, then reclaim and release.
           _      <- ZIO.sleep(leaseTtl + 1.second)
           _      <- worker.sweep(queue, 100)
@@ -257,12 +257,12 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           held    <- worker.attemptClaim(queue, 2)
           batch    = held.get
           // Nack the first with a short backoff; the second stays owed, so the claim lives on.
-          _       <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(batch.messages(0).id -> Verdict.Failed), 200.millis))
+          _       <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(batch.messages(0).id -> Result.Failed), 200.millis))
           _       <- ZIO.sleep(500.millis) // the backoff is over, the lease is not
           freed   <- worker.releaseDue(100)
           blocked <- worker.attemptClaim(queue, 1)
           // The holder settles what it still owed; the claim ends, and the key comes back at once.
-          _       <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(batch.messages(1).id -> Verdict.Done)))
+          _       <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(batch.messages(1).id -> Result.Done)))
           after   <- worker.attemptClaim(queue, 1)
         yield assertTrue(
           blocked.isEmpty,
@@ -283,7 +283,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           second  <- worker.attemptClaim(queue, 1)
           // k2 is nacked with a backoff; k1 is simply dropped, so only its lease can return it.
           _       <- ZIO.foreachDiscard(second)(batch =>
-                       worker.settle(Helper.settlement(batch.claim, Helper.acks(batch).map((id, _) => id -> Verdict.Failed), 300.millis))
+                       worker.settle(Helper.settlement(batch.claim, Helper.acks(batch).map((id, _) => id -> Result.Failed), 300.millis))
                      )
           _       <- ZIO.sleep(leaseTtl + 500.millis)
           swept   <- worker.sweep(queue, 100)

@@ -3,7 +3,7 @@ package homelab.keyedqueue.infrastructure.redis
 
 import homelab.common.error.ApplicationError
 import homelab.keyedqueue.SpecHelper
-import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
+import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import homelab.keyedqueue.domain.model.queue.{ Grant, Message, OnDuplicate, ScheduledSubmission, Settlement, Submission }
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.types.*
@@ -42,7 +42,7 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           queue  = QueueName("replace-attempts")
           _     <- store.enqueue(kept(queue, "m1", "v1"))
           first <- claimed(store, queue, 1)
-          _     <- store.settle(settlement(first, "m1", Verdict.Failed))
+          _     <- store.settle(settlement(first, "m1", Result.Failed))
           _     <- store.enqueue(replacing(queue, "m1", "v2"))
           again <- claimed(store, queue, 1)
         yield assertTrue(contents(again) == Chunk("v2"), again.messages.head.attempt == 1)
@@ -54,7 +54,7 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           _       <- store.enqueue(kept(queue, "m1", "v1"))
           first   <- claimed(store, queue, 1)
           _       <- store.enqueue(replacing(queue, "m1", "v2"))
-          applied <- store.settle(settlement(first, "m1", Verdict.Done))
+          applied <- store.settle(settlement(first, "m1", Result.Done))
           next    <- claimed(store, queue, 1)
         yield assertTrue(
           contents(first) == Chunk("v1"),
@@ -70,7 +70,7 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           _     <- store.enqueue(kept(queue, "m1", "v1"))
           first <- claimed(store, queue, 1)
           _     <- store.enqueue(replacing(queue, "m1", "v2"))
-          _     <- store.settle(settlement(first, "m1", Verdict.Failed, 5.seconds))
+          _     <- store.settle(settlement(first, "m1", Result.Failed, 5.seconds))
           next  <- store.attemptClaim(queue, 1)
         yield assertTrue(next.map(contents).contains(Chunk("v2")))
       },
@@ -96,9 +96,9 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           _       <- store.enqueue(kept(queue, "m2", "v1"))
           batch   <- claimed(store, queue, 2)
           _       <- store.enqueue(replacing(queue, "m2", "v2"))
-          _       <- store.settle(settlement(batch, "m1", Verdict.Done))
+          _       <- store.settle(settlement(batch, "m1", Result.Done))
           blocked <- store.attemptClaim(queue, 2)
-          _       <- store.settle(settlement(batch, "m2", Verdict.Done))
+          _       <- store.settle(settlement(batch, "m2", Result.Done))
           next    <- claimed(store, queue, 2)
         yield assertTrue(blocked.isEmpty, contents(next) == Chunk("v2"))
       },
@@ -109,7 +109,7 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           _     <- store.enqueue(kept(queue, "m1", "v1"))
           first <- claimed(store, queue, 1)
           _     <- store.enqueue(replacing(queue, "m1", "v1"))
-          _     <- store.settle(settlement(first, "m1", Verdict.Done))
+          _     <- store.settle(settlement(first, "m1", Result.Done))
           next  <- store.attemptClaim(queue, 1)
         yield assertTrue(next.isEmpty)
       },
@@ -121,7 +121,7 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           _     <- store.enqueue(Submission(queue, sent("m1", "v1", earlier), OnDuplicate.KeepFirst))
           first <- claimed(store, queue, 1)
           _     <- store.enqueue(Submission(queue, sent("m1", "v1", later), OnDuplicate.Replace))
-          _     <- store.settle(settlement(first, "m1", Verdict.Done))
+          _     <- store.settle(settlement(first, "m1", Result.Done))
           next  <- store.attemptClaim(queue, 1)
         yield assertTrue(next.isEmpty)
       },
@@ -141,7 +141,7 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           _     <- store.enqueue(kept(queue, "m1", "v1"))
           first <- claimed(store, queue, 1)
           _     <- store.enqueue(kept(queue, "m1", "v2"))
-          _     <- store.settle(settlement(first, "m1", Verdict.Done))
+          _     <- store.settle(settlement(first, "m1", Result.Done))
           next  <- store.attemptClaim(queue, 1)
         yield assertTrue(next.isEmpty)
       },
@@ -153,7 +153,7 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           _      <- store.enqueue(Submission(queue, message("k1", "m1", "a"), OnDuplicate.KeepFirst))
           _      <- store.enqueue(Submission(queue, message("k2", "m1", "b"), OnDuplicate.KeepFirst))
           first  <- claimed(store, queue, 1)
-          _      <- store.settle(settlement(first, "m1", Verdict.Failed))
+          _      <- store.settle(settlement(first, "m1", Result.Failed))
           second <- claimed(store, queue, 1)
         yield assertTrue(first.claim.key == MessageKey("k1"), second.claim.key == MessageKey("k2"), second.messages.head.attempt == 1)
       },
@@ -193,7 +193,7 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
           _     <- store.schedule(ScheduledSubmission(replacing(queue, "m1", "v2"), 100.millis))
           _     <- ZIO.sleep(200.millis)
           _     <- store.moveDue(100)
-          _     <- store.settle(settlement(first, "m1", Verdict.Done))
+          _     <- store.settle(settlement(first, "m1", Result.Done))
           next  <- claimed(store, queue, 1)
         yield assertTrue(contents(next) == Chunk("v2"))
       },
@@ -312,10 +312,10 @@ object RedisQueueStoreReplaceSpec extends ZIOSpecDefault:
      *
      * @param grant the claim
      * @param id the message
-     * @param verdict what became of it
+     * @param result what became of it
      * @param retryAfter how long the key should wait, for a nack
      * @return the settlement
      */
-    def settlement(grant: Grant, id: String, verdict: Verdict, retryAfter: Duration = Duration.Zero): Settlement =
-      Settlement(grant.claim, NonEmptyChunk(Settlement.Outcome(MessageId(id), verdict)), Option.when(retryAfter > Duration.Zero)(retryAfter))
+    def settlement(grant: Grant, id: String, result: Result, retryAfter: Duration = Duration.Zero): Settlement =
+      Settlement(grant.claim, NonEmptyChunk(Settlement.Outcome(MessageId(id), result)), Option.when(retryAfter > Duration.Zero)(retryAfter))
   }

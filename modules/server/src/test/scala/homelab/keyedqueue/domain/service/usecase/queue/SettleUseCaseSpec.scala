@@ -2,7 +2,7 @@ package homelab.keyedqueue.domain.service.usecase.queue
 
 
 import homelab.keyedqueue.domain.model.queue.{ Claim, Settlement }
-import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
+import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import homelab.keyedqueue.domain.request.queue.SettleRequest
 import homelab.keyedqueue.domain.request.queue.SettleRequest.MessageOutcome
 import homelab.keyedqueue.domain.service.maintenance.{ DueTimer, MaintenanceSpecSupport }
@@ -145,5 +145,5 @@ object SettleUseCaseSpec extends ZIOSpecDefault:
      * @return the request
      */
     def nack(retryAfter: Duration): SettleRequest =
-      SettleRequest(Claim(QueueName("jobs"), MessageKey("k1"), Token(1)).reference, Chunk(MessageOutcome("m1", Verdict.Failed)), retryAfter)
+      SettleRequest(Claim(QueueName("jobs"), MessageKey("k1"), Token(1)).reference, Chunk(MessageOutcome("m1", Result.Failed)), retryAfter)
   }

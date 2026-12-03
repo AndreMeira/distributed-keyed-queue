@@ -4,7 +4,7 @@ package homelab.keyedqueue.infrastructure.redis
 import homelab.common.error.ApplicationError
 import homelab.keyedqueue.SpecHelper
 import homelab.keyedqueue.SpecHelper.Helper
-import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
+import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import homelab.keyedqueue.domain.model.queue.{ Grant, OnDuplicate, ScheduledSubmission, Submission }
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.types.*
@@ -149,7 +149,7 @@ object RedisQueueStoreBackoffSpec extends ZIOSpecDefault:
      * @return noop once settled; aborts with the store's failure
      */
     def nack(store: QueueStore, grant: Grant, wait: Duration): IO[ApplicationError, Unit] =
-      store.settle(Helper.settlement(grant.claim, grant.messages.map(_.id -> Verdict.Failed), wait)).unit
+      store.settle(Helper.settlement(grant.claim, grant.messages.map(_.id -> Result.Failed), wait)).unit
 
     /**
      * Enqueue a message for a key, claim it, and nack it with a wait, so the key is held back.

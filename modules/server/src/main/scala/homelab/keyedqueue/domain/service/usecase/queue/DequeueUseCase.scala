@@ -6,7 +6,7 @@ import homelab.common.error.ApplicationError.AdapterError
 import homelab.common.flow.Recursion
 import homelab.common.orFail
 import homelab.keyedqueue.domain.model.queue.{ Demand, Grant, Settlement }
-import homelab.keyedqueue.domain.model.queue.Settlement.{ Outcome, Verdict }
+import homelab.keyedqueue.domain.model.queue.Settlement.{ Outcome, Result }
 import homelab.keyedqueue.domain.request.queue.DequeueRequest
 import homelab.keyedqueue.domain.response.queue.*
 import homelab.keyedqueue.domain.service.maintenance.Watchdog
@@ -159,7 +159,7 @@ final class DequeueUseCase(
    * @return noop; never fails
    */
   private def handBack(grant: Grant): UIO[Unit] =
-    val outcomes   = grant.messages.map(owned => Outcome(owned.id, Verdict.Failed))
+    val outcomes   = grant.messages.map(owned => Outcome(owned.id, Result.Failed))
     val settlement = Settlement(grant.claim, outcomes, None)
     store.settle(settlement).ignore
 

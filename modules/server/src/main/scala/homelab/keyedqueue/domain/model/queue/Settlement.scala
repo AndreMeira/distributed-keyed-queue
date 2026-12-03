@@ -31,13 +31,13 @@ final case class Settlement(
 object Settlement:
 
   /** What a consumer did with a message. */
-  enum Verdict:
+  enum Result:
     case Done, Failed
 
   /**
    * What became of one message of a batch.
    *
    * @param messageId which message, as the delivery named it
-   * @param verdict whether it is done with, or is to be tried again
+   * @param result whether it is done with, or is to be tried again
    */
-  final case class Outcome(messageId: MessageId, verdict: Verdict)
+  final case class Outcome(messageId: MessageId, result: Result)

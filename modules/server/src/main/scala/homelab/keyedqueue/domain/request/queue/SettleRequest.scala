@@ -1,8 +1,7 @@
 package homelab.keyedqueue.domain.request.queue
 
 
-import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
-import homelab.keyedqueue.domain.types.MessageId
+import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import zio.{ Chunk, Duration }
 
 
@@ -27,10 +26,7 @@ object SettleRequest:
   /**
    * What a consumer did with one message of its batch.
    *
-   * Keeps its full name: it is a part of a request rather than one of them, so there is no suffix to drop
-   * and nothing to gain from calling it `Outcome`, which is already what the verdict enum answers.
-   *
-   * @param messageId which message, as the delivery named it — a name, not yet a [[MessageId]]
+   * @param messageId which message, as the delivery named it
    * @param outcome what became of it
    */
-  final case class MessageOutcome(messageId: String, outcome: Verdict)
+  final case class MessageOutcome(messageId: String, outcome: Result)
