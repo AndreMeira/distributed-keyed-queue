@@ -66,8 +66,8 @@ final class MessageScheduler(monitor: Monitor, store: QueueStore, timer: Timer, 
    * @return noop; nothing is asked when nothing is scheduled, and the backstop fires regardless
    */
   private def scheduleNext(result: QueueStore.Moved): UIO[Unit] =
-    result.nextDueIn match
-      case Some(in) => timer.triggerIn(in)
+    result.nextDueAt match
+      case Some(at) => timer.triggerAt(at)
       case None     => ZIO.unit
 
 

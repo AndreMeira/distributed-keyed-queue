@@ -8,6 +8,8 @@ import homelab.keyedqueue.domain.service.usecase.queue.InMemoryQueueStore
 import zio.*
 import zio.test.*
 
+import java.time.Instant
+
 
 /**
  * The message scheduler over an in-memory store whose answers a test queues up, and a real timer on the
@@ -26,7 +28,7 @@ object MessageSchedulerSpec extends ZIOSpecDefault:
     test("it asks the timer for a tick when the store says the next message falls due") {
       for
         store <- InMemoryQueueStore.make
-        _     <- store.movesWith(Right(QueueStore.Moved(0, 0, full = false, nextDueIn = Some(10.seconds))))
+        _     <- store.movesWith(Right(QueueStore.Moved(0, 0, full = false, nextDueAt = Some(Instant.EPOCH.plusSeconds(10)))))
         _     <- moving(store)
         _     <- movedTimes(store, 1)
         _     <- TestClock.adjust(9.seconds)
@@ -38,8 +40,8 @@ object MessageSchedulerSpec extends ZIOSpecDefault:
     test("a full call is repeated at once, without waiting for a tick") {
       for
         store <- InMemoryQueueStore.make
-        _     <- store.movesWith(Right(QueueStore.Moved(100, 0, full = true, nextDueIn = None)))
-        _     <- store.movesWith(Right(QueueStore.Moved(1, 0, full = false, nextDueIn = None)))
+        _     <- store.movesWith(Right(QueueStore.Moved(100, 0, full = true, nextDueAt = None)))
+        _     <- store.movesWith(Right(QueueStore.Moved(1, 0, full = false, nextDueAt = None)))
         _     <- moving(store)
         _     <- movedTimes(store, 2)
       yield assertCompletes

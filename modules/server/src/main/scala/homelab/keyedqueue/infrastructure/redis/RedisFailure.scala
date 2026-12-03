@@ -24,8 +24,16 @@ enum RedisFailure extends ApplicationError.AdapterError:
   /** A script returned something this code does not know how to read — a defect, not a runtime condition. */
   case MalformedReply(reason: String) extends RedisFailure, ApplicationError.ImplementationError
 
+  /**
+   * A value in a script's reply that a decoder could not read: an integer out of range, or a stored message whose
+   * bytes the storage codec refuses. Built by the decoders as a value, and raised by whoever runs the script.
+   */
   case DecodingError(reason: String) extends RedisFailure, ApplicationError.DecodingError
 
+  /**
+   * No blocking connection was opened for a partition this code asked to block on: the adapter wired wrong, a
+   * defect, not the store being unreachable.
+   */
   case PartitionConnectionMissing(partition: KeyLayout.Partition) extends RedisFailure, ApplicationError.ImplementationError
 
   /**

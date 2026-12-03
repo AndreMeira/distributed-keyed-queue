@@ -35,13 +35,14 @@ object RedisQueueStoreBackoffSpec extends ZIOSpecDefault:
           _      <- nack(store, first, 300.millis)
           during <- store.attemptClaim(queue, 1)
           early  <- store.releaseDue(limit)
+          read   <- Clock.instant
           _      <- ZIO.sleep(400.millis)
           freed  <- store.releaseDue(limit)
           again  <- store.attemptClaim(queue, 1)
         yield assertTrue(
           during.isEmpty,
           early.released == 0,
-          early.nextDueIn.exists(_ <= 300.millis + rounding),
+          early.nextDueAt.exists(!_.isAfter(read.plus(300.millis + rounding))),
           freed.released == 1,
           again.map(_.messages.head.attempt).contains(2),
         )
