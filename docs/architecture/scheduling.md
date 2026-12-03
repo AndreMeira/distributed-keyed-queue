@@ -3,7 +3,7 @@ title: "Scheduling — a message that becomes claimable after a delay, and what 
 type: architecture
 status: current
 updated: 2026-11-28
-tags: [schedule, delayed-delivery, timer, mover, redis, lua, lateness]
+tags: [schedule, delayed-delivery, timer, scheduler, redis, lua, lateness]
 ---
 
 # Scheduling
@@ -33,7 +33,7 @@ what was weighed and dropped, is in [`../research/message-scheduling.md`](../res
 
 ## Where a scheduled message waits
 
-Per partition, not per queue, so a pass of the mover is one script per partition whatever the number of queues
+Per partition, not per queue, so a pass of the message scheduler is one script per partition whatever the number of queues
 ([`redis-data-structures.md`](redis-data-structures.md)):
 
 | key | type | maps |
@@ -64,18 +64,18 @@ puts them all in one slot.
 
 ## What moves them, and when
 
-Each instance runs a **`DueTimer`** and a **`ScheduleMover`** (`domain/service/maintenance/`), started by the
+Each instance runs a **`Timer`** and a **`MessageScheduler`** (`domain/service/maintenance/`), started by the
 maintenance module next to the watchdog.
 
-- **`DueTimer`** holds a `homelab.common.flow.TimeLatch` (toolkit 0.0.7), armed for the backstop at the latest.
+- **`Timer`** holds a `homelab.common.flow.TimeLatch` (toolkit 0.0.7), armed for the backstop at the latest.
   When it fires, the timer swaps in a fresh latch and emits a tick into a `Queue.sliding(1)`, so ticks coalesce
   and none is lost. A request ("fire no later than X") brings the latch earlier, but never closer than
   `schedule-floor`: firings are at least one floor apart, and entries due within one floor of a pass share the
   next one. The first latch fires at once, so a pass
   runs on boot.
-- **`ScheduleMover`**, on every tick, calls `QueueStore.moveDue`, which runs `move.lua` on every partition. Every
+- **`MessageScheduler`**, on every tick, calls `QueueStore.moveDue`, which runs `move.lua` on every partition. Every
   partition is tried even when another fails, but the answer is all or nothing: one unreachable partition fails
-  the call. A full call is repeated at once; otherwise the mover asks the timer for a tick at the next due time
+  the call. A full call is repeated at once; otherwise the message scheduler asks the timer for a tick at the next due time
   the store reported. A failed call is recorded by its measurement, and the backstop retries.
 - **The schedule use case** asks the timer for a tick at the due time it recorded, after the write. A request is
   only a hint: the store is the truth, and an instance that dies with its requests in memory loses nothing but
@@ -119,10 +119,10 @@ them on time:
 
 - **`SettleUseCase`** asks the backoffs timer for a tick at the wait's end, less the store call's round trip, in
   one uninterruptible step with the settle.
-- **`BackoffMover`**, on every tick, calls `QueueStore.releaseDue`, which runs **`backoff.lua`** on every partition
+- **`BackoffScheduler`**, on every tick, calls `QueueStore.releaseDue`, which runs **`backoff.lua`** on every partition
   concurrently: each elapsed backoff is removed, and its key goes back into `ready` unless a claim still holds it
   (the claim's end puts it back then). One wake per queue; the answer carries the next end.
-- **`DueTimers(schedules, backoffs)`**: two timers, one per mover, bundled so the two can sit in the environment.
+- **`Timers(schedules, backoffs)`**: two timers, one per scheduler, bundled so the two can sit in the environment.
 - **The watchdog** only reclaims lapsed claims now.
 
 | key | default | meaning |
@@ -139,7 +139,7 @@ other messages): the key then becomes claimable when that claim is settled or re
 
 ## Observability
 
-Each call the movers make to the store is measured, as `ScheduleMover.move` and `BackoffMover.release` (count,
+Each call the schedulers make to the store is measured, as `MessageScheduler.move` and `BackoffScheduler.release` (count,
 latency, failures), and `RedisQueueStore.schedule`, `moveDue` and `releaseDue` are traced. Nothing
 finer is recorded, not even what a pass moved and discarded: per-message counts or a lateness histogram would take a metrics system of their own
 ([`observability.md`](observability.md)).
@@ -156,12 +156,12 @@ Cancelling a schedule.
 
 **One partition unreachable puts every partition on the backstop.** The partitions are moved or released
 concurrently, and every one is tried, so each pass still handles what is due on the reachable partitions. But a
-call that any partition fails is a failed call: the mover learns neither the next due time nor whether a partition
-was full, so it neither re-arms nor repeats, and waits for its backstop. While a partition is unreachable the mover
+call that any partition fails is a failed call: a scheduler learns neither the next due time nor whether a partition
+was full, so it neither re-arms nor repeats, and waits for its backstop. While a partition is unreachable each scheduler
 therefore runs once per backstop (60 s for schedules, 5 s for backoffs, plus the command timeout, `max-wait` 30 s,
 when the partition times out rather than refusing), and each pass handles at most one batch (`schedule-limit` or
 `backoff-limit`) per reachable partition: a backlog drains one batch per backstop, and the unreachable
 partition's own entries wait for it to come back. It only arises on a cluster with a node down (a single server has one partition). Reporting the
-reachable partitions' next due time despite the failure, or a mover loop per partition, would remove it; neither
+reachable partitions' next due time despite the failure, or a scheduler loop per partition, would remove it; neither
 is worth its cost for one DKQ with its own Valkey per service, the scope these choices assume. That scope, and
 what an infrastructure-level DKQ would rework, are in [`../research/tick-driven-mover.md`](../research/tick-driven-mover.md).

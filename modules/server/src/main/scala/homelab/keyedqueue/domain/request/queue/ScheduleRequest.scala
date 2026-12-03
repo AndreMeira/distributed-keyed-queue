@@ -1,7 +1,7 @@
 package homelab.keyedqueue.domain.request.queue
 
 
-import homelab.keyedqueue.domain.model.queue.OnDuplicate
+import homelab.keyedqueue.domain.model.queue.DuplicatePolicy
 import zio.Duration
 
 
@@ -14,12 +14,12 @@ import zio.Duration
  * @param queue the queue to append to, as it arrived
  * @param message the message, as it arrived
  * @param deliverAfter how long from now it becomes claimable, as it arrived; measured on the store's clock
- * @param onDuplicate what it does to a message with the same id already scheduled for its key, and, once due, to
+ * @param duplicatePolicy what it does to a message with the same id already scheduled for its key, and, once due, to
  *                    one already in its key's backlog
  */
 final case class ScheduleRequest(
   queue: String,
   message: EnqueueRequest.Message,
   deliverAfter: Duration,
-  onDuplicate: OnDuplicate,
+  duplicatePolicy: DuplicatePolicy,
 )

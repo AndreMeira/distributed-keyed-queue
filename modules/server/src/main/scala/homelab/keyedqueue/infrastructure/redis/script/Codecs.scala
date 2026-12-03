@@ -1,8 +1,8 @@
 package homelab.keyedqueue.infrastructure.redis.script
 
 
-import homelab.keyedqueue.domain.model.queue.{ Message, OnDuplicate }
-import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
+import homelab.keyedqueue.domain.model.queue.{ DuplicatePolicy, Message }
+import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.types.*
 import homelab.keyedqueue.infrastructure.codecs.storage.StoredMessage
@@ -72,18 +72,18 @@ object Codecs {
         StoredMessage.content(enqueue.message).toArray,
         StoredMessage.stamp(enqueue.message).toArray,
         Encoder.utf8(enqueue.keys.queue),
-        mode(enqueue.onDuplicate),
+        mode(enqueue.duplicatePolicy),
       ),
     )
 
   /**
    * Everything a settle may touch, then the claim that authorises it and what became of which message.
    *
-   * The outcomes are flattened pairwise — id, then verdict — because a Lua script reads ARGV positionally
+   * The outcomes are flattened pairwise — id, then result — because a Lua script reads ARGV positionally
    * and has no other way to be handed a list of pairs.
    */
   given settleInput: LuaScript.Input.Encoder[SettleScript.Input] = settle =>
-    val claim = settle.settlement.claimed
+    val claim = settle.settlement.claim
     LuaScript.Input(
       key = Array[String](
         settle.keys.ready,
@@ -106,7 +106,7 @@ object Codecs {
       ) ++ settle.settlement.outcomes.toChunk.flatMap(outcome =>
         Chunk(
           Encoder.utf8(outcome.messageId),
-          Encoder.utf8(if outcome.verdict == Verdict.Done then "ack" else "nack"),
+          Encoder.utf8(if outcome.result == Result.Done then "ack" else "nack"),
         )
       )).toArray,
     )
@@ -147,7 +147,7 @@ object Codecs {
         StoredMessage.content(submission.message).toArray,
         StoredMessage.stamp(submission.message).toArray,
         Encoder.millisRoundedUp(schedule.scheduled.delay),
-        mode(submission.onDuplicate),
+        mode(submission.duplicatePolicy),
       ),
     )
 
@@ -259,13 +259,13 @@ object Codecs {
   /**
    * What a message does to one with the same id, as `enqueue.lua` and `schedule.lua` read it.
    *
-   * @param onDuplicate the submission's choice
+   * @param duplicatePolicy the submission's choice
    * @return `keep` or `replace`
    */
-  private def mode(onDuplicate: OnDuplicate): Array[Byte] =
-    onDuplicate match
-      case OnDuplicate.KeepFirst => Encoder.utf8("keep")
-      case OnDuplicate.Replace   => Encoder.utf8("replace")
+  private def mode(duplicatePolicy: DuplicatePolicy): Array[Byte] =
+    duplicatePolicy match
+      case DuplicatePolicy.KeepFirst => Encoder.utf8("keep")
+      case DuplicatePolicy.Replace   => Encoder.utf8("replace")
 
   // -- Decoder
 

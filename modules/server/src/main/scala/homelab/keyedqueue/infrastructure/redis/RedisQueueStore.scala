@@ -56,7 +56,7 @@ final class RedisQueueStore(
   override def enqueue(submission: Submission): IO[RedisFailure, Long] =
     monitor.trace("RedisQueueStore.enqueue"):
       connection.provide:
-        scripts.enqueue.execute(layout.queue(submission.queue), submission.message, submission.onDuplicate)
+        scripts.enqueue.execute(layout.queue(submission.queue), submission.message, submission.duplicatePolicy)
 
   /**
    * Claim whatever is claimable, without waiting.
@@ -89,7 +89,7 @@ final class RedisQueueStore(
   override def settle(settlement: Settlement): IO[RedisFailure, Boolean] =
     monitor.trace("RedisQueueStore.settle"):
       connection.provide:
-        scripts.settle.execute(layout.queue(settlement.claimed.queue), settlement)
+        scripts.settle.execute(layout.queue(settlement.claim.queue), settlement)
 
   /**
    * One `renew` call per queue, because claims are namespaced by queue while a caller's receipts are not:
@@ -140,7 +140,7 @@ final class RedisQueueStore(
    * unreachable node does not stop the moves on every partition after it.
    *
    * The result is all or nothing: a partition that fails fails the call, with the first failure. The reachable
-   * partitions are still moved; only their report is lost, and the mover's backstop retries. Reporting the
+   * partitions are still moved; only their report is lost, and the message scheduler's backstop retries. Reporting the
    * reachable ones' next due time instead would only matter on a cluster with a node down, which is outside the
    * scope DKQ assumes (`docs/research/tick-driven-mover.md`).
    *

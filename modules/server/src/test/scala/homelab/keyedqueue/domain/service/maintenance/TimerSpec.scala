@@ -11,14 +11,14 @@ import zio.test.*
  * Every test takes the boot tick first: once it is taken, the timer has fired its first latch and swapped in the
  * next one, so a request lands on a latch that can still move.
  */
-object DueTimerSpec extends ZIOSpecDefault:
+object TimerSpec extends ZIOSpecDefault:
   import MaintenanceSpecSupport.done
   import Support.*
 
-  def spec = suite("DueTimer")(
+  def spec = suite("Timer")(
     test("the first tick comes at once, so a pass runs as soon as an instance boots") {
       for
-        timer <- DueTimer.make(DueTimer.Config(Duration.Zero, Duration.Zero, 1.hour))
+        timer <- Timer.make(Timer.Config(Duration.Zero, Duration.Zero, 1.hour))
         _     <- timer.run.fork
         boot  <- timer.await.fork
         _     <- done(boot, "the boot tick")
@@ -26,7 +26,7 @@ object DueTimerSpec extends ZIOSpecDefault:
     },
     test("a request brings the next tick to its time, and not before") {
       for
-        timer <- booted(DueTimer.Config(Duration.Zero, Duration.Zero, 1.hour))
+        timer <- booted(Timer.Config(Duration.Zero, Duration.Zero, 1.hour))
         _     <- timer.triggerIn(10.seconds)
         tick  <- timer.await.fork
         _     <- TestClock.adjust(9.seconds)
@@ -37,7 +37,7 @@ object DueTimerSpec extends ZIOSpecDefault:
     },
     test("a request for less than the floor fires one floor from now, so entries due within it share a tick") {
       for
-        timer <- booted(DueTimer.Config(50.millis, Duration.Zero, 1.hour))
+        timer <- booted(Timer.Config(50.millis, Duration.Zero, 1.hour))
         _     <- timer.triggerIn(10.millis)
         tick  <- timer.await.fork
         _     <- TestClock.adjust(49.millis)
@@ -49,7 +49,7 @@ object DueTimerSpec extends ZIOSpecDefault:
     test("a request for more than the floor fires at its own time, not rounded to a window") {
       // The grid this replaced rounded 70 ms up to 100 ms; the floor leaves it alone.
       for
-        timer <- booted(DueTimer.Config(50.millis, Duration.Zero, 1.hour))
+        timer <- booted(Timer.Config(50.millis, Duration.Zero, 1.hour))
         _     <- timer.triggerIn(70.millis)
         tick  <- timer.await.fork
         _     <- TestClock.adjust(69.millis)
@@ -60,7 +60,7 @@ object DueTimerSpec extends ZIOSpecDefault:
     },
     test("with no request, the backstop ticks") {
       for
-        timer <- booted(DueTimer.Config(Duration.Zero, Duration.Zero, 30.seconds))
+        timer <- booted(Timer.Config(Duration.Zero, Duration.Zero, 30.seconds))
         tick  <- timer.await.fork
         _     <- TestClock.adjust(29.seconds)
         early <- tick.poll
@@ -70,7 +70,7 @@ object DueTimerSpec extends ZIOSpecDefault:
     },
     test("two firings nobody has taken a tick for are one tick: ticks coalesce, and none is lost") {
       for
-        timer  <- booted(DueTimer.Config(Duration.Zero, Duration.Zero, 1.hour))
+        timer  <- booted(Timer.Config(Duration.Zero, Duration.Zero, 1.hour))
         _      <- timer.triggerIn(1.second)
         _      <- TestClock.adjust(1.second)
         _      <- timer.triggerIn(1.second)
@@ -93,9 +93,9 @@ object DueTimerSpec extends ZIOSpecDefault:
      * @param config how it fires
      * @return the timer; fails when the boot tick does not come
      */
-    def booted(config: DueTimer.Config): IO[String, DueTimer] =
+    def booted(config: Timer.Config): IO[String, Timer] =
       for
-        timer <- DueTimer.make(config)
+        timer <- Timer.make(config)
         _     <- timer.run.fork
         boot  <- timer.await.fork
         _     <- done(boot, "the boot tick")

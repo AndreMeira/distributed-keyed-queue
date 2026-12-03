@@ -37,4 +37,4 @@ final private[queue] class ManagedProducer[A: MessageEncoder as encoder](
    */
   override def emit(value: A): IO[ServiceError, Unit] =
     val message = MessageEncoder.message(partition.messageKey(value), partition.messageId(value), value)
-    client.enqueue(EnqueueRequest(config.queue, message, config.onDuplicate)).unit
+    client.enqueue(EnqueueRequest(config.queue, message, config.duplicatePolicy)).unit

@@ -7,7 +7,7 @@ import homelab.keyedqueue.domain.model.queue.Settlement
 import homelab.keyedqueue.domain.request.queue.SettleRequest
 import homelab.keyedqueue.domain.request.lock.*
 import homelab.keyedqueue.domain.response.queue.*
-import homelab.keyedqueue.domain.service.maintenance.DueTimer
+import homelab.keyedqueue.domain.service.maintenance.Timer
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.service.validation.QueueInputValidation
 import homelab.keyedqueue.domain.response.queue.SettleResponse.Applied
@@ -21,7 +21,7 @@ import zio.{ Clock, Duration, IO, UIO, ZIO }
  * @param validation what a well-formed settle looks like
  * @param timer asked for a tick when a nack's backoff ends, so this instance releases its key on time
  */
-final class SettleUseCase(store: QueueStore, validation: QueueInputValidation, timer: DueTimer):
+final class SettleUseCase(store: QueueStore, validation: QueueInputValidation, timer: Timer):
 
   /**
    * Apply the outcomes, if the claim is still the caller's.

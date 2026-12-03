@@ -4,7 +4,7 @@ package homelab.keyedqueue
 import homelab.common.error.ApplicationError
 import homelab.keyedqueue.domain.model.lock.Claim as LockClaim
 import homelab.keyedqueue.domain.model.queue.{ Claim as QueueClaim, Grant, Message, Settlement }
-import homelab.keyedqueue.domain.model.queue.Settlement.Verdict
+import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import homelab.keyedqueue.domain.request.lock.AcquireRequest
 import homelab.keyedqueue.domain.request.queue.EnqueueRequest
 import homelab.keyedqueue.domain.response.lock.AcquireResponse
@@ -93,8 +93,8 @@ object SpecHelper {
     /**
      * Acknowledge everything a batch owns. Non-empty, because a batch is.
      */
-    def acks(batch: Grant): NonEmptyChunk[(MessageId, Verdict)] =
-      batch.messages.map(_.id -> Verdict.Done)
+    def acks(batch: Grant): NonEmptyChunk[(MessageId, Result)] =
+      batch.messages.map(_.id -> Result.Done)
 
     /**
      * What the use case builds before it calls the port, in the spec's own vocabulary.
@@ -106,11 +106,11 @@ object SpecHelper {
      */
     def settlement(
       claim: QueueClaim,
-      outcomes: NonEmptyChunk[(MessageId, Verdict)],
+      outcomes: NonEmptyChunk[(MessageId, Result)],
       retryAfter: Duration = Duration.Zero,
     ): Settlement = Settlement(
       claim,
-      outcomes.map((id, verdict) => Settlement.Outcome(id, verdict)),
+      outcomes.map((id, result) => Settlement.Outcome(id, result)),
       Option.when(retryAfter.toMillis > 0)(retryAfter),
     )
 
@@ -133,7 +133,7 @@ object SpecHelper {
      * Report a whole batch as failed.
      */
     def nack(store: QueueStore)(batch: Grant): ZIO[Any, ApplicationError, Boolean] =
-      store.settle(settlement(batch.claim, batch.messages.map(_.id -> Verdict.Failed)))
+      store.settle(settlement(batch.claim, batch.messages.map(_.id -> Result.Failed)))
 
     /** A protobuf message as it arrives over gRPC, with whatever key the test is about. */
     def protoMessage(key: String, body: String): v1.Message =
@@ -148,7 +148,7 @@ object SpecHelper {
     /** One message's outcome, by id. */
     def done(id: String): v1.MessageOutcome = v1.MessageOutcome(id, v1.Outcome.OUTCOME_DONE)
 
-    /** Settle every message a claim handed over, with the same verdict. */
+    /** Settle every message a claim handed over, with the same result. */
     def settle(reply: v1.DequeueResponse, outcome: v1.Outcome): v1.SettleRequest =
       v1.SettleRequest(reply.receipt, outcomes = claimed(reply).map(d => v1.MessageOutcome(d.messageId, outcome)))
 

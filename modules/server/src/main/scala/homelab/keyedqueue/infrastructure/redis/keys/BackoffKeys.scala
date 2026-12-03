@@ -4,7 +4,7 @@ package homelab.keyedqueue.infrastructure.redis.keys
 /**
  * The keys one partition's held-back keys wait in, shared by every queue in the partition.
  *
- * A nack's wait holds back its key in [[delayed]], one sorted set per partition: a pass of the backoff mover is one
+ * A nack's wait holds back its key in [[delayed]], one sorted set per partition: a pass of the backoff scheduler is one
  * script per partition whatever the number of queues, and no instance needs a list of queues to know what to look
  * at. A member names the queue and the key, `<byte length of queue>:<queue><key>`, so no character of a name is
  * mistaken for a separator.

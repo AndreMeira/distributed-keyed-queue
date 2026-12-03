@@ -9,12 +9,12 @@ import zio.*
 /**
  * The loop that makes a held-back key claimable again once its backoff has ended.
  *
- * A nack's wait holds back its key (C6). Woken by its own [[DueTimer]]: on every tick it asks the store to release
+ * A nack's wait holds back its key (C6). Woken by its own [[Timer]]: on every tick it asks the store to release
  * what has ended, then asks the timer for a tick when the next backoff ends. Runs on every instance without
- * coordination, as the [[ScheduleMover]] does, and with the same shape: a release is idempotent, a full call is
+ * coordination, as the [[MessageScheduler]] does, and with the same shape: a release is idempotent, a full call is
  * repeated at once, and a failure is recorded by the measurement and retried by the backstop.
  *
- * Every call to the store is measured as `BackoffMover.release`; what a pass released is not recorded.
+ * Every call to the store is measured as `BackoffScheduler.release`; what a pass released is not recorded.
  *
  * See `docs/research/tick-driven-mover.md`.
  *
@@ -23,7 +23,7 @@ import zio.*
  * @param timer what wakes it, and what it asks for the next wake-up
  * @param config how much one call may release
  */
-final class BackoffMover(monitor: Monitor, store: QueueStore, timer: DueTimer, config: BackoffMover.Config):
+final class BackoffScheduler(monitor: Monitor, store: QueueStore, timer: Timer, config: BackoffScheduler.Config):
 
   /**
    * Release ended backoffs on every tick, for ever.
@@ -45,7 +45,7 @@ final class BackoffMover(monitor: Monitor, store: QueueStore, timer: DueTimer, c
    * @return noop; a failure is recorded by the measurement and the loop continues (the next backstop retries)
    */
   private def release: UIO[Unit] =
-    monitor.measure("BackoffMover.release")(store.releaseDue(config.limit)).flatMap(released).ignore
+    monitor.measure("BackoffScheduler.release")(store.releaseDue(config.limit)).flatMap(released).ignore
 
   /**
    * Either release again at once or ask the timer for the next end.
@@ -71,10 +71,10 @@ final class BackoffMover(monitor: Monitor, store: QueueStore, timer: DueTimer, c
       case None     => ZIO.unit
 
 
-object BackoffMover:
+object BackoffScheduler:
 
   /**
-   * The slice of configuration the backoff mover needs.
+   * The slice of configuration the backoff scheduler needs.
    *
    * @param limit the most backoffs one call releases per part of the store
    */

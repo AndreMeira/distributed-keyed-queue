@@ -226,7 +226,7 @@ Known gaps:
 - [`docs/architecture/guarantees.md`](docs/architecture/guarantees.md) — the contract, for consumers and
   test authors
 - [`docs/architecture/scheduling.md`](docs/architecture/scheduling.md) — a message that becomes claimable
-  after a delay, and the timer and mover that move it on time
+  after a delay, and the timer and scheduler that move it on time
 - [`docs/architecture/redis-data-structures.md`](docs/architecture/redis-data-structures.md) — what is kept
   in Redis and why
 - [`docs/architecture/redis-cluster.md`](docs/architecture/redis-cluster.md) — the key layout and cluster

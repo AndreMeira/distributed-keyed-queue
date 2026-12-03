@@ -5,7 +5,7 @@ import homelab.common.error.ApplicationError
 import homelab.common.orFail
 import homelab.keyedqueue.domain.request.queue.ScheduleRequest
 import homelab.keyedqueue.domain.response.queue.ScheduleResponse
-import homelab.keyedqueue.domain.service.maintenance.{ DueTimer, Watchdog }
+import homelab.keyedqueue.domain.service.maintenance.{ Timer, Watchdog }
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.model.queue.ScheduledSubmission
 import homelab.keyedqueue.domain.service.validation.QueueInputValidation
@@ -20,7 +20,7 @@ import zio.{ Clock, Duration, IO, ZIO }
  * @param validation what makes a request actionable
  * @param timer asked for a tick at the due time, so this instance moves the message on time
  */
-final class QueueScheduleUseCase(store: QueueStore, watchdog: Watchdog, validation: QueueInputValidation, timer: DueTimer):
+final class QueueScheduleUseCase(store: QueueStore, watchdog: Watchdog, validation: QueueInputValidation, timer: Timer):
 
   /**
    * Parse, record, then ask for a tick at the due time.
@@ -52,7 +52,7 @@ final class QueueScheduleUseCase(store: QueueStore, watchdog: Watchdog, validati
    *
    * The store's `dueIn` is measured when it records, and the reply takes time to arrive, so the tick is asked
    * for the delay less the whole round trip. That can only make the hint early, by at most the round trip, which
-   * is safe: an early tick finds nothing due, and the mover asks again for the real due time.
+   * is safe: an early tick finds nothing due, and the message scheduler asks again for the real due time.
    *
    * @param scheduled what to record
    * @return what the store recorded; aborts with `ApplicationError` when the store fails

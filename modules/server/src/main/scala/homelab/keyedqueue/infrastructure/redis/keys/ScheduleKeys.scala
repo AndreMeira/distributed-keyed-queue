@@ -4,7 +4,7 @@ package homelab.keyedqueue.infrastructure.redis.keys
 /**
  * The keys one partition's scheduled messages wait in, shared by every queue in the partition.
  *
- * One sorted set and one hash per partition rather than per queue: a pass of the mover is one script per
+ * One sorted set and one hash per partition rather than per queue: a pass of the message scheduler is one script per
  * partition whatever the number of queues, and no instance needs a list of queues to know what to look at
  * (`docs/research/tick-driven-mover.md`). A member names the queue, the key and the message id, built by the
  * scripts themselves as `<byte length of queue>:<queue><byte length of key>:<key><message id>`, so no

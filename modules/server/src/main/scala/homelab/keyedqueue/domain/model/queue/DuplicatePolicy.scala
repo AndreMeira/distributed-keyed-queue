@@ -7,7 +7,7 @@ package homelab.keyedqueue.domain.model.queue
  * Asked per message by its producer, so a producer that sends state (only the latest is worth delivering) and one
  * that sends events (a repeat is a retry) can share a queue.
  */
-enum OnDuplicate:
+enum DuplicatePolicy:
 
   /**
    * The message already there wins, and this one is accepted and dropped (D5).

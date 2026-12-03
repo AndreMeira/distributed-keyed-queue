@@ -4,7 +4,7 @@ package homelab.keyedqueue.domain.service.usecase.queue
 import homelab.common.error.ApplicationError
 import homelab.keyedqueue.SpecHelper.Helper
 import homelab.keyedqueue.domain.model.queue.{ Claim, Grant, ScheduledSubmission, Settlement, Submission }
-import homelab.keyedqueue.domain.model.queue.Settlement.{ Outcome, Verdict }
+import homelab.keyedqueue.domain.model.queue.Settlement.{ Outcome, Result }
 import homelab.keyedqueue.domain.request.queue.DequeueRequest
 import homelab.keyedqueue.domain.response.queue.DequeueResponse
 import homelab.keyedqueue.domain.service.maintenance.Watchdog
@@ -127,7 +127,7 @@ object DequeueHandBackSpec extends ZIOSpecDefault:
      * @return every message failed, with no backoff
      */
     def handedBack(grant: Grant): Settlement =
-      Settlement(grant.claim, grant.messages.map(owned => Outcome(owned.id, Verdict.Failed)), retryAfter = None)
+      Settlement(grant.claim, grant.messages.map(owned => Outcome(owned.id, Result.Failed)), retryAfter = None)
 
     /**
      * A store that hands out the grants it was given, runs `during` after taking one and before answering,

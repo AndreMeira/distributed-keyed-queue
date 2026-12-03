@@ -6,7 +6,7 @@ import com.google.protobuf.duration.Duration as ProtoDuration
 import com.google.protobuf.timestamp.Timestamp
 import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.queue.*
-import homelab.keyedqueue.client.queue.model.{ Claim, Message, MessageId, MessageKey, OnDuplicate, Receipt, Verdict }
+import homelab.keyedqueue.client.queue.model.{ Claim, DuplicatePolicy, Message, MessageId, MessageKey, Receipt, Verdict }
 import homelab.keyedqueue.client.queue.request.{ EnqueueRequest, ScheduleRequest }
 import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.v1
@@ -30,17 +30,23 @@ object QueueCodecsSpec extends ZIOSpecDefault:
       test("what a message does to a duplicate goes out with it, for an enqueue and a schedule alike") {
         val outgoing = Message.Outgoing(MessageKey("k1"), MessageId("m1"), "order.v2", "application/json", Chunk(1.toByte))
         assertTrue(
-          QueueCodecs.encode(EnqueueRequest("orders", outgoing, OnDuplicate.Replace), moment).onDuplicate == v1.OnDuplicate.ON_DUPLICATE_REPLACE,
-          QueueCodecs.encode(EnqueueRequest("orders", outgoing, OnDuplicate.KeepFirst), moment).onDuplicate == v1.OnDuplicate.ON_DUPLICATE_KEEP_FIRST,
           QueueCodecs.encode(
-            ScheduleRequest("orders", outgoing, 1.second, OnDuplicate.Replace),
+            EnqueueRequest("orders", outgoing, DuplicatePolicy.Replace),
+            moment,
+          ).onDuplicate == v1.OnDuplicate.ON_DUPLICATE_REPLACE,
+          QueueCodecs.encode(
+            EnqueueRequest("orders", outgoing, DuplicatePolicy.KeepFirst),
+            moment,
+          ).onDuplicate == v1.OnDuplicate.ON_DUPLICATE_KEEP_FIRST,
+          QueueCodecs.encode(
+            ScheduleRequest("orders", outgoing, 1.second, DuplicatePolicy.Replace),
             moment,
           ).onDuplicate == v1.OnDuplicate.ON_DUPLICATE_REPLACE,
         )
       },
       test("a message goes out as an envelope around bytes, stamped with the moment it was sent") {
         val outgoing = Message.Outgoing(MessageKey("k1"), MessageId("m1"), "order.v2", "application/json", Chunk(1.toByte))
-        val request  = QueueCodecs.encode(EnqueueRequest("orders", outgoing, OnDuplicate.KeepFirst), moment)
+        val request  = QueueCodecs.encode(EnqueueRequest("orders", outgoing, DuplicatePolicy.KeepFirst), moment)
         assertTrue(
           request.queue == "orders",
           request.message.map(_.key).contains("k1"),
@@ -58,10 +64,10 @@ object QueueCodecsSpec extends ZIOSpecDefault:
     suite("schedule")(
       test("a schedule goes out as the enqueue's envelope, with the delay beside it") {
         val outgoing = Message.Outgoing(MessageKey("k1"), MessageId("m1"), "order.v2", "application/json", Chunk(1.toByte))
-        val request  = QueueCodecs.encode(ScheduleRequest("orders", outgoing, 90.seconds, OnDuplicate.KeepFirst), moment)
+        val request  = QueueCodecs.encode(ScheduleRequest("orders", outgoing, 90.seconds, DuplicatePolicy.KeepFirst), moment)
         assertTrue(
           request.queue == "orders",
-          request.message == QueueCodecs.encode(EnqueueRequest("orders", outgoing, OnDuplicate.KeepFirst), moment).message,
+          request.message == QueueCodecs.encode(EnqueueRequest("orders", outgoing, DuplicatePolicy.KeepFirst), moment).message,
           request.deliverAfter.contains(ProtoDuration(seconds = 90)),
         )
       },

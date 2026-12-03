@@ -58,7 +58,7 @@ the *same* slot, which is what would let a migration step read v1 and write v2 i
 ([`../research/schema-versioned-keys.md`](../research/schema-versioned-keys.md)).
 
 **`v4` since 2026-11-14:** the held-back keys moved from one `delayed` per queue to one per partition, members
-naming queue and key, so the backoff mover can release them per partition (`scheduling.md`). A structure changing
+naming queue and key, so the backoff scheduler can release them per partition (`scheduling.md`). A structure changing
 place and member form is what a bump is for; a store written under `v3` is refused, and the ceremony below applies.
 
 **`v5` since 2026-11-28:** delivery counts moved from one `attempts` hash per queue to one per key, since an id is

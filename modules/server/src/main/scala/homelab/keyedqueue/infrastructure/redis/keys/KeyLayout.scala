@@ -48,14 +48,14 @@ final case class KeyLayout(partitions: Int):
   val locks: Chunk[LockKeys] = tags.map(LockKeys(_))
 
   /**
-   * Every partition's schedule keys — for the mover, which moves what is due in all of them.
+   * Every partition's schedule keys — for the message scheduler, which moves what is due in all of them.
    *
    * @return the keys, in partition order
    */
   val schedules: Chunk[ScheduleKeys] = tags.map(ScheduleKeys(_))
 
   /**
-   * Every partition's backoff keys — for the backoff mover, which releases what is due in all of them.
+   * Every partition's backoff keys — for the backoff scheduler, which releases what is due in all of them.
    *
    * @return the keys, in partition order
    */

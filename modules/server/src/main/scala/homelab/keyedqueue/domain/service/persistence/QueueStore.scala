@@ -26,7 +26,7 @@ trait QueueStore:
    * Accept a message for a key, and make the key claimable if nothing is working it.
    *
    * The key is the message's own, so a message cannot be filed under a key that disagrees with it. A message
-   * whose id is already in the key's backlog, queued or in flight, is the submission's `onDuplicate` to settle:
+   * whose id is already in the key's backlog, queued or in flight, is the submission's `duplicatePolicy` to settle:
    * `KeepFirst` drops this one (D5); `Replace` puts its content in the other's place, restarts its delivery count,
    * and leaves a copy in flight to its consumer, whose settle of that id then changes nothing but the claim (D6).
    * Identical content, `sent_at` aside, changes nothing either way.
@@ -42,7 +42,7 @@ trait QueueStore:
    * Until then it waits outside the line, and nothing claims it. A message with the same id already scheduled
    * for the same key wins under `KeepFirst`: this one is ignored, and the answer says so. Under `Replace` this one
    * takes its place, content and due time, and is recorded. An id is not compared with the key's queued messages
-   * here, only when the message is moved: then it is applied as an enqueue with the same `onDuplicate`.
+   * here, only when the message is moved: then it is applied as an enqueue with the same `duplicatePolicy`.
    *
    * @param scheduled where the message goes, the message, and how long until it is due
    * @return whether it was recorded and how long until the recorded schedule is due, on the store's clock;
@@ -54,7 +54,7 @@ trait QueueStore:
    * Append every scheduled message that has fallen due to its key's line, as an enqueue would.
    *
    * Idempotent, so every instance can run it without coordination: one moves an entry, the others find it
-   * gone. A message whose id is still in its key's backlog is applied with its own `onDuplicate`: discarded under
+   * gone. A message whose id is still in its key's backlog is applied with its own `duplicatePolicy`: discarded under
    * `KeepFirst` (D5), put in the other's place under `Replace` (D6).
    *
    * @param limit the most entries to move per part of the store in one call; a full call says so, and is

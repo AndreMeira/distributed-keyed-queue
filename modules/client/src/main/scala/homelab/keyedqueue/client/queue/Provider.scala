@@ -6,7 +6,7 @@ import homelab.common.messaging.{ Consumer, Producer }
 import homelab.keyedqueue.client.queue.Provider.{ BatchConsumerConfig, ConsumerConfig, ProducerConfig, unreadable }
 import homelab.keyedqueue.client.queue.managed.ManagedProvider
 import homelab.keyedqueue.client.ServiceError
-import homelab.keyedqueue.client.queue.model.{ Message, MessageId, MessageKey, OnDuplicate, Ready }
+import homelab.keyedqueue.client.queue.model.{ DuplicatePolicy, Message, MessageId, MessageKey, Ready }
 import zio.*
 
 
@@ -203,8 +203,8 @@ object Provider:
    * Fixed for the producer rather than chosen per value, because `emit` carries only the value.
    *
    * @param queue which queue to send to
-   * @param onDuplicate what its messages do to one with the same id already in their key's backlog: by default the
+   * @param duplicatePolicy what its messages do to one with the same id already in their key's backlog: by default the
    *                    one already there wins, which makes a retried emit harmless; `Replace` sends the latest
    *                    content instead, for a value that states something rather than reports an event
    */
-  final case class ProducerConfig(queue: String, onDuplicate: OnDuplicate = OnDuplicate.KeepFirst)
+  final case class ProducerConfig(queue: String, duplicatePolicy: DuplicatePolicy = DuplicatePolicy.KeepFirst)

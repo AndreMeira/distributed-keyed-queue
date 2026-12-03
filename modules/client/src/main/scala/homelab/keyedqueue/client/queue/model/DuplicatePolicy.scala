@@ -4,7 +4,7 @@ package homelab.keyedqueue.client.queue.model
 /**
  * What a message does to one with the same id already in its key's backlog: queued, in flight, or scheduled.
  */
-enum OnDuplicate:
+enum DuplicatePolicy:
 
   /**
    * The message already there wins, and this one is accepted and dropped. The default, and what makes a retry of an
