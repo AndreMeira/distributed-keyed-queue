@@ -4,7 +4,7 @@ package homelab.keyedqueue.infrastructure.codecs.grpc.v1
 import com.google.protobuf.duration.Duration as ProtoDuration
 import com.google.protobuf.timestamp.Timestamp
 import homelab.keyedqueue.SpecHelper.Helper
-import homelab.keyedqueue.domain.model.queue.OnDuplicate
+import homelab.keyedqueue.domain.model.queue.DuplicatePolicy
 import homelab.keyedqueue.infrastructure.codecs.grpc.v1.Inbound.toDomain
 import homelab.keyedqueue.v1
 import zio.*
@@ -79,10 +79,10 @@ object InboundSpec extends ZIOSpecDefault:
     test("what a message does to a duplicate reads as asked, unset as keeping the first, and an unknown one is refused") {
       val message = Some(Helper.protoMessage("k1", "m"))
       assertTrue(
-        v1.EnqueueRequest("jobs", message).toDomain.map(_.onDuplicate) == Right(OnDuplicate.KeepFirst),
-        v1.EnqueueRequest("jobs", message, v1.OnDuplicate.ON_DUPLICATE_REPLACE).toDomain.map(_.onDuplicate) == Right(OnDuplicate.Replace),
-        v1.ScheduleRequest("jobs", message, Some(ProtoDuration(seconds = 1)), v1.OnDuplicate.ON_DUPLICATE_REPLACE).toDomain.map(_.onDuplicate) ==
-          Right(OnDuplicate.Replace),
+        v1.EnqueueRequest("jobs", message).toDomain.map(_.duplicatePolicy) == Right(DuplicatePolicy.KeepFirst),
+        v1.EnqueueRequest("jobs", message, v1.OnDuplicate.ON_DUPLICATE_REPLACE).toDomain.map(_.duplicatePolicy) == Right(DuplicatePolicy.Replace),
+        v1.ScheduleRequest("jobs", message, Some(ProtoDuration(seconds = 1)), v1.OnDuplicate.ON_DUPLICATE_REPLACE).toDomain.map(_.duplicatePolicy) ==
+          Right(DuplicatePolicy.Replace),
         refused(v1.EnqueueRequest("jobs", message, v1.OnDuplicate.Unrecognized(7)).toDomain),
       )
     },

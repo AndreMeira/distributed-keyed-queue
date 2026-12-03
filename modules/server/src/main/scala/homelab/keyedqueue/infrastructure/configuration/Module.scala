@@ -1,7 +1,7 @@
 package homelab.keyedqueue.infrastructure.configuration
 
 
-import homelab.keyedqueue.domain.service.maintenance.{ BackoffMover, DueTimer, DueTimers, LockCleanup, ScheduleMover, Watchdog }
+import homelab.keyedqueue.domain.service.maintenance.{ BackoffScheduler, LockCleanup, MessageScheduler, Timer, Timers, Watchdog }
 import homelab.keyedqueue.domain.service.validation.{ LockInputValidation, QueueInputValidation }
 import zio.ZLayer
 
@@ -15,8 +15,8 @@ import zio.ZLayer
 object Module:
 
   /** Every slice of the configuration the modules downstream read. */
-  type Provided = QueueInputValidation.Config & LockInputValidation.Config & Watchdog.Config & LockCleanup.Config & DueTimers.Config &
-    ScheduleMover.Config & BackoffMover.Config
+  type Provided = QueueInputValidation.Config & LockInputValidation.Config & Watchdog.Config & LockCleanup.Config & Timers.Config &
+    MessageScheduler.Config & BackoffScheduler.Config
 
   /** The configuration itself, which the composition root supplies. */
   type Required = QueueConfig
@@ -27,7 +27,7 @@ object Module:
    * @return the layer
    */
   lazy val layer: ZLayer[Required, Nothing, Provided] =
-    validation ++ lockValidation ++ watchdog ++ lockCleanup ++ dueTimers ++ scheduleMover ++ backoffMover
+    validation ++ lockValidation ++ watchdog ++ lockCleanup ++ timers ++ messageScheduler ++ backoffScheduler
 
   /**
    * The slice of it the parse is allowed to know.
@@ -69,26 +69,26 @@ object Module:
    *
    * @return the layer
    */
-  val dueTimers: ZLayer[QueueConfig, Nothing, DueTimers.Config] =
+  val timers: ZLayer[QueueConfig, Nothing, Timers.Config] =
     ZLayer.fromFunction((config: QueueConfig) =>
-      DueTimers.Config(
-        schedules = DueTimer.Config(config.scheduleFloor, config.scheduleSlack, config.scheduleBackstop),
-        backoffs = DueTimer.Config(config.backoffFloor, config.backoffSlack, config.backoffBackstop),
+      Timers.Config(
+        schedules = Timer.Config(config.scheduleFloor, config.scheduleSlack, config.scheduleBackstop),
+        backoffs = Timer.Config(config.backoffFloor, config.backoffSlack, config.backoffBackstop),
       )
     )
 
   /**
-   * The backoff mover's slice: how much one call releases.
+   * The backoff scheduler's slice: how much one call releases.
    *
    * @return the layer
    */
-  val backoffMover: ZLayer[QueueConfig, Nothing, BackoffMover.Config] =
-    ZLayer.fromFunction((config: QueueConfig) => BackoffMover.Config(config.backoffLimit))
+  val backoffScheduler: ZLayer[QueueConfig, Nothing, BackoffScheduler.Config] =
+    ZLayer.fromFunction((config: QueueConfig) => BackoffScheduler.Config(config.backoffLimit))
 
   /**
-   * The schedule mover's slice: how much one call moves.
+   * The message scheduler's slice: how much one call moves.
    *
    * @return the layer
    */
-  val scheduleMover: ZLayer[QueueConfig, Nothing, ScheduleMover.Config] =
-    ZLayer.fromFunction((config: QueueConfig) => ScheduleMover.Config(config.scheduleLimit))
+  val messageScheduler: ZLayer[QueueConfig, Nothing, MessageScheduler.Config] =
+    ZLayer.fromFunction((config: QueueConfig) => MessageScheduler.Config(config.scheduleLimit))

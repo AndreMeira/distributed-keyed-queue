@@ -11,7 +11,7 @@ tags: [redis, keys, data-structures, lua, claims, ordering, streams]
 Every piece of state lives in Redis; dkq pods hold nothing but connections. This is the whole layout, why
 each structure has the type it has, and which script touches it.
 
-`QueueKeys` builds a queue's names, `ScheduleKeys` and `BackoffKeys` the partition's names the two movers need,
+`QueueKeys` builds a queue's names, `ScheduleKeys` and `BackoffKeys` the partition's names the two schedulers need,
 `LockKeys` the lock's, and `KeyLayout` the keys every kind shares (the partition's `wake` and `delayed`) and the
 schema marker. Nothing else in the code constructs a key name, apart from the scripts that rebuild names at runtime
 from a prefix: `claim.lua` and `sweep.lua` a key's own, `move.lua` and `backoff.lua` a queue's, and the lock's
@@ -171,7 +171,7 @@ the same millisecond as the one before it writes the deadline the claim already 
 any other.
 
 **Every addition to `ready` appends a wake.** `enqueue.lua`, `settle.lua`, the watchdog's `sweep.lua` and the
-movers' `move.lua` and `backoff.lua` append to `wake` in the same script, and only where a key actually became
+schedulers' `move.lua` and `backoff.lua` append to `wake` in the same script, and only where a key actually became
 claimable — a nacked key parked in `delayed` announces nothing, because its wake comes later, from the backoff
 release that frees it.
 
@@ -201,7 +201,7 @@ anyone else").
 1. **Lapsed claims, the watchdog's** (`sweep.lua`, per known queue, every `sweep-interval`) —
    `ZRANGEBYSCORE claimed -inf now`: `DEL owned:<key>`, advance `fence`, clear the lease, and score the key back
    into `ready` unless `delayed` says otherwise. Nothing moves, because nothing had moved.
-2. **Elapsed backoffs, the backoff mover's** (`backoff.lua`, per partition, on the tick the settle asked for) —
+2. **Elapsed backoffs, the backoff scheduler's** (`backoff.lua`, per partition, on the tick the settle asked for) —
    `ZRANGEBYSCORE delayed -inf now`: the backoff is removed, and the key goes back into `ready` with a fresh score,
    unless a claim still holds it. Then the claim's end or a reclaim puts it back, since nothing in `delayed` holds
    it any longer. See [`scheduling.md`](scheduling.md), "Backoffs".

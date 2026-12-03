@@ -2,7 +2,7 @@ package homelab.keyedqueue.client.queue.managed
 
 
 import homelab.keyedqueue.client.ServiceError
-import homelab.keyedqueue.client.queue.model.{ Message, MessageKey, Ready, OnDuplicate, Receipt, Verdict }
+import homelab.keyedqueue.client.queue.model.{ DuplicatePolicy, Message, MessageKey, Ready, Receipt, Verdict }
 import homelab.keyedqueue.client.queue.request.*
 import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.client.queue.{ MessageDecoder, MessageEncoder, Provider, QueueClient }

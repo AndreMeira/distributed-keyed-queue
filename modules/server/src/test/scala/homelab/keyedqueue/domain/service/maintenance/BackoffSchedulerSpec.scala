@@ -10,13 +10,13 @@ import zio.test.*
 
 
 /**
- * The backoff mover over an in-memory store whose answers a test queues up, and a real timer on the `TestClock`:
- * when it releases, and what it asks the timer for afterwards. Its shape is the schedule mover's.
+ * The backoff scheduler over an in-memory store whose answers a test queues up, and a real timer on the `TestClock`:
+ * when it releases, and what it asks the timer for afterwards. Its shape is the message scheduler's.
  */
-object BackoffMoverSpec extends ZIOSpecDefault:
+object BackoffSchedulerSpec extends ZIOSpecDefault:
   import Support.*
 
-  def spec = suite("BackoffMover")(
+  def spec = suite("BackoffScheduler")(
     test("it releases once as soon as it starts, on the timer's boot tick") {
       for
         store <- InMemoryQueueStore.make
@@ -67,17 +67,17 @@ object BackoffMoverSpec extends ZIOSpecDefault:
       override def message: String = "unreachable"
 
     /**
-     * Start a timer and a backoff mover over the store.
+     * Start a timer and a backoff scheduler over the store.
      *
-     * @param store the store the mover releases in
+     * @param store the store the scheduler releases in
      * @return noop once both are forked
      */
     def releasing(store: InMemoryQueueStore): UIO[Unit] =
       for
-        timer <- DueTimer.make(DueTimer.Config(Duration.Zero, Duration.Zero, backstop))
-        mover  = BackoffMover(Monitor.Noop, store, timer, BackoffMover.Config(limit = 100))
-        _     <- timer.run.fork
-        _     <- mover.run.fork
+        timer    <- Timer.make(Timer.Config(Duration.Zero, Duration.Zero, backstop))
+        scheduler = BackoffScheduler(Monitor.Noop, store, timer, BackoffScheduler.Config(limit = 100))
+        _        <- timer.run.fork
+        _        <- scheduler.run.fork
       yield ()
 
     /**

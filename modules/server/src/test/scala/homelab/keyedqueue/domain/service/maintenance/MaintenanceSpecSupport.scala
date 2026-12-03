@@ -6,7 +6,7 @@ import zio.test.Live
 
 
 /**
- * Bounded waits for the specs that drive the schedule timer and mover on the `TestClock`.
+ * Bounded waits for the specs that drive the timers and schedulers on the `TestClock`.
  *
  * A wait that joins a fiber or polls a count for ever turns a regression into a hang; these give up after
  * [[patience]] and fail the test, saying what did not happen. A fiber that finished by failing or dying fails the

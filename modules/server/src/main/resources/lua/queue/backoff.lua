@@ -8,7 +8,7 @@
 --
 -- A nack that asks for a wait holds back its KEY, not one message (C6): settle.lua scores the key here instead of
 -- putting it back in `ready`, and enqueue.lua and move.lua will not add it either while it is here. This is what
--- puts it back, on the tick the backoff mover asks for at its end.
+-- puts it back, on the tick the backoff scheduler asks for at its end.
 --
 -- Idempotent, so every instance can run it at the same moment: one releases a key and the others find it gone.
 -- Bounded by `limit` because a script blocks the whole server; a full call says so, and the caller repeats it.

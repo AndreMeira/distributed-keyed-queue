@@ -10,28 +10,28 @@ import zio.*
 /** Wiring for maintenance. */
 object Module:
 
-  /** The repair loops, and the two movers with their timers, built and ready for [[init]] to start. */
-  type Provided = Watchdog & LockCleanup & DueTimers & ScheduleMover & BackoffMover
+  /** The repair loops, and the two schedulers with their timers, built and ready for [[init]] to start. */
+  type Provided = Watchdog & LockCleanup & Timers & MessageScheduler & BackoffScheduler
 
-  /** The stores they work on, and the intervals they run on. */
+  /** The intervals they run on, and the stores they work on. */
   type Required =
-    Monitor & QueueStore & Watchdog.Config & LockStore & LockCleanup.Config & DueTimers.Config & ScheduleMover.Config & BackoffMover.Config
+    Watchdog.Config & LockCleanup.Config & Timers.Config & MessageScheduler.Config & BackoffScheduler.Config & Monitor & QueueStore & LockStore
 
   /**
-   * Start the repair loops, the two timers and the two movers, for the life of the caller's scope.
+   * Start the repair loops, the two timers and the two schedulers, for the life of the caller's scope.
    *
    * Until this has run, nothing reclaims an abandoned claim, removes a lock hold left by a dead holder, moves a
    * scheduled message that has fallen due, or releases a key whose backoff has ended.
    *
    * @return noop once every loop is running
    */
-  def init: ZIO[Watchdog & LockCleanup & DueTimers & ScheduleMover & BackoffMover & Scope, Nothing, Unit] =
+  def init: ZIO[Watchdog & LockCleanup & Timers & MessageScheduler & BackoffScheduler & Scope, Nothing, Unit] =
     for
       watchdog  <- ZIO.service[Watchdog]
       cleanup   <- ZIO.service[LockCleanup]
-      timers    <- ZIO.service[DueTimers]
-      schedules <- ZIO.service[ScheduleMover]
-      backoffs  <- ZIO.service[BackoffMover]
+      timers    <- ZIO.service[Timers]
+      schedules <- ZIO.service[MessageScheduler]
+      backoffs  <- ZIO.service[BackoffScheduler]
       _         <- watchdog.run.forkScoped.interruptible
       _         <- cleanup.run.forkScoped.interruptible
       _         <- timers.schedules.run.forkScoped.interruptible
@@ -46,37 +46,37 @@ object Module:
    * @return the layer
    */
   lazy val layer: ZLayer[Required, Nothing, Provided] =
-    watchdog ++ lockCleanup ++ (dueTimers >+> (scheduleMover ++ backoffMover))
+    watchdog ++ lockCleanup ++ (timers >+> (messageScheduler ++ backoffScheduler))
 
   /**
-   * The two timers, one per mover, built but not firing.
+   * The two timers, one per scheduler, built but not firing.
    *
    * @return the layer
    */
-  val dueTimers: ZLayer[DueTimers.Config, Nothing, DueTimers] = ZLayer:
+  val timers: ZLayer[Timers.Config, Nothing, Timers] = ZLayer:
     for
-      config    <- ZIO.service[DueTimers.Config]
-      schedules <- DueTimer.make(config.schedules)
-      backoffs  <- DueTimer.make(config.backoffs)
-    yield DueTimers(schedules, backoffs)
+      config    <- ZIO.service[Timers.Config]
+      schedules <- Timer.make(config.schedules)
+      backoffs  <- Timer.make(config.backoffs)
+    yield Timers(schedules, backoffs)
 
   /**
-   * The schedule mover, on the schedule timer, built but not running.
+   * The message scheduler, on the schedule timer, built but not running.
    *
    * @return the layer
    */
-  val scheduleMover: ZLayer[Monitor & QueueStore & DueTimers & ScheduleMover.Config, Nothing, ScheduleMover] =
-    ZLayer.fromFunction: (monitor: Monitor, store: QueueStore, timers: DueTimers, config: ScheduleMover.Config) =>
-      ScheduleMover(monitor, store, timers.schedules, config)
+  val messageScheduler: ZLayer[Monitor & QueueStore & Timers & MessageScheduler.Config, Nothing, MessageScheduler] =
+    ZLayer.fromFunction: (monitor: Monitor, store: QueueStore, timers: Timers, config: MessageScheduler.Config) =>
+      MessageScheduler(monitor, store, timers.schedules, config)
 
   /**
-   * The backoff mover, on the backoff timer, built but not running.
+   * The backoff scheduler, on the backoff timer, built but not running.
    *
    * @return the layer
    */
-  val backoffMover: ZLayer[Monitor & QueueStore & DueTimers & BackoffMover.Config, Nothing, BackoffMover] =
-    ZLayer.fromFunction: (monitor: Monitor, store: QueueStore, timers: DueTimers, config: BackoffMover.Config) =>
-      BackoffMover(monitor, store, timers.backoffs, config)
+  val backoffScheduler: ZLayer[Monitor & QueueStore & Timers & BackoffScheduler.Config, Nothing, BackoffScheduler] =
+    ZLayer.fromFunction: (monitor: Monitor, store: QueueStore, timers: Timers, config: BackoffScheduler.Config) =>
+      BackoffScheduler(monitor, store, timers.backoffs, config)
 
   /**
    * The watchdog, built but not running.

@@ -5,7 +5,7 @@ import homelab.common.error.ApplicationError
 import homelab.keyedqueue.SpecHelper
 import homelab.keyedqueue.SpecHelper.Helper
 import homelab.keyedqueue.domain.model.queue.Settlement.Result
-import homelab.keyedqueue.domain.model.queue.{ Grant, OnDuplicate, ScheduledSubmission, Submission }
+import homelab.keyedqueue.domain.model.queue.{ DuplicatePolicy, Grant, ScheduledSubmission, Submission }
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.types.*
 import homelab.keyedqueue.infrastructure.redis.keys.KeyLayout
@@ -30,7 +30,7 @@ object RedisQueueStoreBackoffSpec extends ZIOSpecDefault:
         for
           store  <- ZIO.service[QueueStore]
           queue   = QueueName("backoff-ends")
-          _      <- store.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "m1"), OnDuplicate.KeepFirst))
+          _      <- store.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "m1"), DuplicatePolicy.KeepFirst))
           first  <- claimed(store, queue)
           _      <- nack(store, first, 300.millis)
           during <- store.attemptClaim(queue, 1)
@@ -51,10 +51,10 @@ object RedisQueueStoreBackoffSpec extends ZIOSpecDefault:
           store  <- ZIO.service[QueueStore]
           queue   = QueueName("backoff-enqueue")
           key     = MessageKey("k1")
-          _      <- store.enqueue(Submission(queue, Helper.message(key, "m1"), OnDuplicate.KeepFirst))
+          _      <- store.enqueue(Submission(queue, Helper.message(key, "m1"), DuplicatePolicy.KeepFirst))
           first  <- claimed(store, queue)
           _      <- nack(store, first, 5.seconds)
-          _      <- store.enqueue(Submission(queue, Helper.message(key, "m2"), OnDuplicate.KeepFirst))
+          _      <- store.enqueue(Submission(queue, Helper.message(key, "m2"), DuplicatePolicy.KeepFirst))
           during <- store.attemptClaim(queue, 1)
           _      <- release(store, queue)
         yield assertTrue(during.isEmpty)
@@ -64,10 +64,10 @@ object RedisQueueStoreBackoffSpec extends ZIOSpecDefault:
           store  <- ZIO.service[QueueStore]
           queue   = QueueName("backoff-schedule")
           key     = MessageKey("k1")
-          _      <- store.enqueue(Submission(queue, Helper.message(key, "m1"), OnDuplicate.KeepFirst))
+          _      <- store.enqueue(Submission(queue, Helper.message(key, "m1"), DuplicatePolicy.KeepFirst))
           first  <- claimed(store, queue)
           _      <- nack(store, first, 5.seconds)
-          _      <- store.schedule(ScheduledSubmission(Submission(queue, Helper.message(key, "m2"), OnDuplicate.KeepFirst), 100.millis))
+          _      <- store.schedule(ScheduledSubmission(Submission(queue, Helper.message(key, "m2"), DuplicatePolicy.KeepFirst), 100.millis))
           _      <- ZIO.sleep(200.millis)
           moved  <- store.moveDue(limit)
           during <- store.attemptClaim(queue, 1)
@@ -79,7 +79,7 @@ object RedisQueueStoreBackoffSpec extends ZIOSpecDefault:
           store <- ZIO.service[QueueStore]
           queue  = QueueName("q-é-backoff")
           key    = MessageKey("k:ü")
-          _     <- store.enqueue(Submission(queue, Helper.message(key, "m1"), OnDuplicate.KeepFirst))
+          _     <- store.enqueue(Submission(queue, Helper.message(key, "m1"), DuplicatePolicy.KeepFirst))
           first <- claimed(store, queue)
           _     <- nack(store, first, 100.millis)
           _     <- ZIO.sleep(200.millis)
@@ -162,7 +162,7 @@ object RedisQueueStoreBackoffSpec extends ZIOSpecDefault:
      */
     def held(store: QueueStore, queue: QueueName, key: String, wait: Duration): IO[ApplicationError | String, Unit] =
       for
-        _     <- store.enqueue(Submission(queue, Helper.message(MessageKey(key), s"m-$key"), OnDuplicate.KeepFirst))
+        _     <- store.enqueue(Submission(queue, Helper.message(MessageKey(key), s"m-$key"), DuplicatePolicy.KeepFirst))
         grant <- claimed(store, queue)
         _     <- nack(store, grant, wait)
       yield ()

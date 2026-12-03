@@ -5,7 +5,7 @@ import homelab.common.error.ApplicationError
 import homelab.keyedqueue.SpecHelper
 import homelab.keyedqueue.SpecHelper.Helper
 import homelab.keyedqueue.domain.model.queue.Settlement.Result
-import homelab.keyedqueue.domain.model.queue.{ Claim, Grant, Message, OnDuplicate, Settlement, Submission }
+import homelab.keyedqueue.domain.model.queue.{ Claim, DuplicatePolicy, Grant, Message, Settlement, Submission }
 import homelab.keyedqueue.domain.service.persistence.QueueStore
 import homelab.keyedqueue.domain.types.*
 import homelab.keyedqueue.infrastructure.redis.keys.KeyLayout
@@ -40,7 +40,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           worker <- ZIO.service[QueueStore]
           queue   = QueueName("order")
           key     = MessageKey("k1")
-          _      <- ZIO.foreachDiscard(List("a", "b", "c"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), OnDuplicate.KeepFirst)))
+          _      <- ZIO.foreachDiscard(List("a", "b", "c"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), DuplicatePolicy.KeepFirst)))
           seen   <- ZIO.foreach(1 to 3)(_ => Helper.one(worker, queue).flatMap(Helper.ack(worker, queue)))
         yield assertTrue(seen == Chunk("a", "b", "c"))
       },
@@ -56,10 +56,10 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           // and a tie broken by member name rather than by arrival would pass with ascending names and be
           // wrong. These fail unless the order really is the order they arrived in.
           keys    = Chunk("k5", "k4", "k3", "k2", "k1").map(MessageKey.apply)
-          _      <- ZIO.foreachDiscard(keys)(key => worker.enqueue(Submission(queue, Helper.message(key, s"m-$key"), OnDuplicate.KeepFirst)))
+          _      <- ZIO.foreachDiscard(keys)(key => worker.enqueue(Submission(queue, Helper.message(key, s"m-$key"), DuplicatePolicy.KeepFirst)))
           // A second message for the first key, after the rest: it must not move that key's place, and must
           // not give it a second one either.
-          _      <- worker.enqueue(Submission(queue, Helper.message(keys.head, "m-again"), OnDuplicate.KeepFirst))
+          _      <- worker.enqueue(Submission(queue, Helper.message(keys.head, "m-again"), DuplicatePolicy.KeepFirst))
           served <- ZIO.foreach(1 to keys.size): _ =>
                       Helper
                         .one(worker, queue)
@@ -74,9 +74,9 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
         for
           worker     <- ZIO.service[QueueStore]
           queue       = QueueName("exclusive")
-          _          <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "first"), OnDuplicate.KeepFirst))
-          _          <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "second"), OnDuplicate.KeepFirst))
-          _          <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k2"), "other-key"), OnDuplicate.KeepFirst))
+          _          <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "first"), DuplicatePolicy.KeepFirst))
+          _          <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "second"), DuplicatePolicy.KeepFirst))
+          _          <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k2"), "other-key"), DuplicatePolicy.KeepFirst))
           held       <- worker.attemptClaim(queue, 1)
           while_held <- worker.attemptClaim(queue, 1)
         yield assertTrue(
@@ -89,8 +89,8 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           worker <- ZIO.service[QueueStore]
           queue   = QueueName("retry")
           key     = MessageKey("k1")
-          _      <- worker.enqueue(Submission(queue, Helper.message(key, "poison"), OnDuplicate.KeepFirst))
-          _      <- worker.enqueue(Submission(queue, Helper.message(key, "after"), OnDuplicate.KeepFirst))
+          _      <- worker.enqueue(Submission(queue, Helper.message(key, "poison"), DuplicatePolicy.KeepFirst))
+          _      <- worker.enqueue(Submission(queue, Helper.message(key, "after"), DuplicatePolicy.KeepFirst))
           first  <- worker.attemptClaim(queue, 1)
           _      <- ZIO.foreachDiscard(first)(Helper.nack(worker))
           second <- worker.attemptClaim(queue, 1)
@@ -104,7 +104,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           worker <- ZIO.service[QueueStore]
           queue   = QueueName("lapsed")
           key     = MessageKey("k1")
-          _      <- worker.enqueue(Submission(queue, Helper.message(key, "work"), OnDuplicate.KeepFirst))
+          _      <- worker.enqueue(Submission(queue, Helper.message(key, "work"), DuplicatePolicy.KeepFirst))
           held   <- worker.attemptClaim(queue, 1)
           _      <- ZIO.sleep(leaseTtl + 500.millis)
           _      <- worker.sweep(queue, 100)
@@ -120,7 +120,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           worker <- ZIO.service[QueueStore]
           queue   = QueueName("batch")
           key     = MessageKey("k1")
-          _      <- ZIO.foreachDiscard(List("a", "b", "c", "d"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), OnDuplicate.KeepFirst)))
+          _      <- ZIO.foreachDiscard(List("a", "b", "c", "d"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), DuplicatePolicy.KeepFirst)))
           held   <- worker.attemptClaim(queue, 3)
         yield assertTrue(
           held.map(Helper.body).contains(Chunk("a", "b", "c")),
@@ -133,7 +133,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           worker <- ZIO.service[QueueStore]
           queue   = QueueName("batch-short")
           key     = MessageKey("k1")
-          _      <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), OnDuplicate.KeepFirst)))
+          _      <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), DuplicatePolicy.KeepFirst)))
           held   <- worker.attemptClaim(queue, 10)
         yield assertTrue(
           held.map(Helper.body).contains(Chunk("a", "b")),
@@ -145,7 +145,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           worker  <- ZIO.service[QueueStore]
           queue    = QueueName("partial")
           key      = MessageKey("k1")
-          _       <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), OnDuplicate.KeepFirst)))
+          _       <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), DuplicatePolicy.KeepFirst)))
           held    <- worker.attemptClaim(queue, 2)
           batch    = held.get
           first   <- worker.settle(Helper.settlement(batch.claim, NonEmptyChunk(batch.messages(0).id -> Result.Done)))
@@ -163,7 +163,9 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           queue   = QueueName("mixed")
           key     = MessageKey("k1")
           _      <-
-            ZIO.foreachDiscard(List("1", "2", "3", "4", "5"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), OnDuplicate.KeepFirst)))
+            ZIO.foreachDiscard(List("1", "2", "3", "4", "5"))(m =>
+              worker.enqueue(Submission(queue, Helper.message(key, m), DuplicatePolicy.KeepFirst))
+            )
           held   <- worker.attemptClaim(queue, 4)
           batch   = held.get
           by      = batch.messages.map(owned => Helper.cargo(owned.message) -> owned.id).toMap
@@ -182,7 +184,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           worker  <- ZIO.service[QueueStore]
           queue    = QueueName("unowned")
           key      = MessageKey("k1")
-          _       <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), OnDuplicate.KeepFirst)))
+          _       <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), DuplicatePolicy.KeepFirst)))
           held    <- worker.attemptClaim(queue, 1)
           batch    = held.get
           // "b" is queued but not owned by this claim, and "nowhere" is nobody's.
@@ -203,8 +205,8 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           worker <- ZIO.service[QueueStore]
           queue   = QueueName("idempotent")
           key     = MessageKey("k1")
-          first  <- worker.enqueue(Submission(queue, Helper.message(key, "once"), OnDuplicate.KeepFirst))
-          again  <- worker.enqueue(Submission(queue, Helper.message(key, "once"), OnDuplicate.KeepFirst))
+          first  <- worker.enqueue(Submission(queue, Helper.message(key, "once"), DuplicatePolicy.KeepFirst))
+          again  <- worker.enqueue(Submission(queue, Helper.message(key, "once"), DuplicatePolicy.KeepFirst))
           held   <- worker.attemptClaim(queue, 5)
         yield assertTrue(first == 1L, again == 1L, held.map(Helper.body).contains(Chunk("once")))
       },
@@ -214,7 +216,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           redis    <- ZIO.serviceWithZIO[Connection](_.provide(ZIO.service[Connection.Commands]))
           queue     = QueueName("cleanup")
           key       = MessageKey("k1")
-          _        <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), OnDuplicate.KeepFirst)))
+          _        <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), DuplicatePolicy.KeepFirst)))
           held     <- worker.attemptClaim(queue, 2)
           _        <- ZIO.foreachDiscard(held)(batch => worker.settle(Helper.settlement(batch.claim, Helper.acks(batch))))
           payloads <- ZIO.fromCompletionStage(redis.hlen(layout.queue(QueueName("cleanup")).payloads(MessageKey("k1")))).orDie
@@ -233,7 +235,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           redis  <- ZIO.serviceWithZIO[Connection](_.provide(ZIO.service[Connection.Commands]))
           queue   = QueueName("backoff-reclaim")
           key     = MessageKey("k1")
-          _      <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), OnDuplicate.KeepFirst)))
+          _      <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), DuplicatePolicy.KeepFirst)))
           held   <- worker.attemptClaim(queue, 2)
           batch   = held.get
           // Nack the first with a backoff; the second stays owed, so the claim lives on.
@@ -253,7 +255,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
           worker  <- ZIO.service[QueueStore]
           queue    = QueueName("backoff-while-held")
           key      = MessageKey("k1")
-          _       <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), OnDuplicate.KeepFirst)))
+          _       <- ZIO.foreachDiscard(List("a", "b"))(m => worker.enqueue(Submission(queue, Helper.message(key, m), DuplicatePolicy.KeepFirst)))
           held    <- worker.attemptClaim(queue, 2)
           batch    = held.get
           // Nack the first with a short backoff; the second stays owed, so the claim lives on.
@@ -277,8 +279,8 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
         for
           worker  <- ZIO.service[QueueStore]
           queue    = QueueName("swept")
-          _       <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "abandoned"), OnDuplicate.KeepFirst))
-          _       <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k2"), "backed-off"), OnDuplicate.KeepFirst))
+          _       <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "abandoned"), DuplicatePolicy.KeepFirst))
+          _       <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k2"), "backed-off"), DuplicatePolicy.KeepFirst))
           held    <- worker.attemptClaim(queue, 1)
           second  <- worker.attemptClaim(queue, 1)
           // k2 is nacked with a backoff; k1 is simply dropped, so only its lease can return it.
@@ -299,7 +301,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
         for
           worker        <- ZIO.service[QueueStore]
           queue          = QueueName("beat")
-          _             <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "work"), OnDuplicate.KeepFirst))
+          _             <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "work"), DuplicatePolicy.KeepFirst))
           held          <- worker.attemptClaim(queue, 1)
           ghost          = Claim(queue, MessageKey("gone"), Token(7))
           renewed       <- worker.renew(Chunk.fromIterable(held.map(_.claim)) :+ ghost)
@@ -316,7 +318,7 @@ object RedisQueueStoreSpec extends ZIOSpecDefault:
         for
           worker   <- ZIO.service[QueueStore]
           queue     = QueueName("rebeat")
-          _        <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "work"), OnDuplicate.KeepFirst))
+          _        <- worker.enqueue(Submission(queue, Helper.message(MessageKey("k1"), "work"), DuplicatePolicy.KeepFirst))
           held     <- worker.attemptClaim(queue, 1)
           claims    = Chunk.fromIterable(held.map(_.claim))
           reported <- ZIO.foreach(Chunk.fromIterable(1 to 100))(_ => worker.renew(claims).map(_._2))

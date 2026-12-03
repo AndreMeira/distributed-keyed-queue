@@ -170,8 +170,8 @@ object GrpcSpec extends ZIOSpecDefault:
           status.flatMap(reported => Option(reported.getDescription)).exists(_.contains("a message key is required")),
         )
       },
-      test("a scheduled message is delivered once it falls due, moved by the server's own mover") {
-        // End to end inside one server: the schedule is recorded, the timer fires at the due time, the mover
+      test("a scheduled message is delivered once it falls due, moved by the server's own message scheduler") {
+        // End to end inside one server: the schedule is recorded, the timer fires at the due time, the message scheduler
         // appends the message and wakes the queue, and the parked dequeue is handed it.
         for
           client    <- ZIO.service[KeyedQueueClient]

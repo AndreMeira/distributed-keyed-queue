@@ -5,7 +5,7 @@ import com.google.protobuf.ByteString
 import com.google.protobuf.timestamp.Timestamp
 import homelab.keyedqueue.client.ServiceError
 import homelab.keyedqueue.client.queue.*
-import homelab.keyedqueue.client.queue.model.{ Claim, Message, MessageId, MessageKey, OnDuplicate, Receipt, Verdict }
+import homelab.keyedqueue.client.queue.model.{ Claim, DuplicatePolicy, Message, MessageId, MessageKey, Receipt, Verdict }
 import homelab.keyedqueue.client.queue.request.{ EnqueueRequest, ScheduleRequest }
 import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.v1
@@ -34,7 +34,7 @@ private[client] object QueueCodecs:
    * @return the `v1.EnqueueRequest`
    */
   def encode(request: EnqueueRequest, sentAt: Instant): v1.EnqueueRequest =
-    v1.EnqueueRequest(request.queue, Some(proto(request.message, sentAt)), proto(request.onDuplicate))
+    v1.EnqueueRequest(request.queue, Some(proto(request.message, sentAt)), proto(request.duplicatePolicy))
 
   /**
    * A message to be appended after a delay, in the envelope the service expects.
@@ -49,19 +49,19 @@ private[client] object QueueCodecs:
       request.queue,
       Some(proto(request.message, sentAt)),
       Some(Protos.encode(request.deliverAfter)),
-      proto(request.onDuplicate),
+      proto(request.duplicatePolicy),
     )
 
   /**
    * What a message does to a duplicate, as the service reads it.
    *
-   * @param onDuplicate the caller's choice
+   * @param duplicatePolicy the caller's choice
    * @return its protobuf form
    */
-  private def proto(onDuplicate: OnDuplicate): v1.OnDuplicate =
-    onDuplicate match
-      case OnDuplicate.KeepFirst => v1.OnDuplicate.ON_DUPLICATE_KEEP_FIRST
-      case OnDuplicate.Replace   => v1.OnDuplicate.ON_DUPLICATE_REPLACE
+  private def proto(duplicatePolicy: DuplicatePolicy): v1.OnDuplicate =
+    duplicatePolicy match
+      case DuplicatePolicy.KeepFirst => v1.OnDuplicate.ON_DUPLICATE_KEEP_FIRST
+      case DuplicatePolicy.Replace   => v1.OnDuplicate.ON_DUPLICATE_REPLACE
 
   /**
    * Which schedule the message will arrive by.

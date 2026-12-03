@@ -7,26 +7,26 @@ import zio.*
 
 /**
  * When the next scheduled message may be due: a one-shot latch, swapped for a fresh one each time it fires, and
- * a tick emitted for the mover on every firing.
+ * a tick emitted for the scheduler on every firing.
  *
  * A request is a hint, never the truth: whoever writes due work to the store asks for a tick at its due time,
- * and the mover asks again for the next due time its pass reports. The latch fires at the earliest instant
+ * and the scheduler asks again for the next due time its pass reports. The latch fires at the earliest instant
  * asked for, or after the backstop when nobody asks. Ticks coalesce: the pipe holds at most one, which means
- * "move again", so a tick emitted while the mover is busy is never lost and never doubled.
+ * "move again", so a tick emitted while the scheduler is busy is never lost and never doubled.
  *
  * No request is closer than the floor: one asking for less fires one floor from now. Every request on a latch is
  * made after the previous firing, so firings are at least one floor apart however dense the due times are, and
- * entries due within one floor of a pass share the next one. That bounds the ticks, not the store calls: a mover
+ * entries due within one floor of a pass share the next one. That bounds the ticks, not the store calls: a scheduler
  * whose pass comes back full repeats it at once, without a tick, so a backlog drains as fast as its passes run. An entry
  * due further out fires on time; only one due within a floor of its request is late, by up to the floor. The
  * latch's slack drops a request that would move it earlier by less than the slack, so a dropped one is up to the
  * slack late. See `docs/research/tick-driven-mover.md`.
  *
  * @param latch the current latch, replaced by a fresh one each time it fires
- * @param ticks one pending tick at most, for the mover
+ * @param ticks one pending tick at most, for the scheduler
  * @param config the floor, the slack and the backstop
  */
-final class DueTimer(latch: Ref[TimeLatch], ticks: Queue[Unit], config: DueTimer.Config):
+final class Timer(latch: Ref[TimeLatch], ticks: Queue[Unit], config: Timer.Config):
 
   /**
    * Fire no later than `delay` from now, and no sooner than the floor.
@@ -76,7 +76,7 @@ final class DueTimer(latch: Ref[TimeLatch], ticks: Queue[Unit], config: DueTimer
     yield ()
 
 
-object DueTimer:
+object Timer:
 
   /**
    * How the timer fires.
@@ -93,15 +93,15 @@ object DueTimer:
    * A timer whose first latch fires at once, so the first pass after a boot runs immediately and its answer
    * arms the next latch from the store.
    *
-   * Building one allocates its latch and its pipe and nothing else; firing is [[DueTimer.run]], which whoever
+   * Building one allocates its latch and its pipe and nothing else; firing is [[Timer.run]], which whoever
    * owns the lifetime forks.
    *
    * @param config the floor, the slack and the backstop
    * @return the timer
    */
-  def make(config: Config): UIO[DueTimer] =
+  def make(config: Config): UIO[Timer] =
     for
       first <- TimeLatch.make(Duration.Zero, config.slack)
       latch <- Ref.make(first)
       ticks <- Queue.sliding[Unit](1)
-    yield DueTimer(latch, ticks, config)
+    yield Timer(latch, ticks, config)

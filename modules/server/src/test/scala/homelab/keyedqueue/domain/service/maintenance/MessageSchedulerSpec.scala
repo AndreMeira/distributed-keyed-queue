@@ -10,13 +10,13 @@ import zio.test.*
 
 
 /**
- * The schedule mover over an in-memory store whose answers a test queues up, and a real timer on the
+ * The message scheduler over an in-memory store whose answers a test queues up, and a real timer on the
  * `TestClock`: when it moves, and what it asks the timer for afterwards.
  */
-object ScheduleMoverSpec extends ZIOSpecDefault:
+object MessageSchedulerSpec extends ZIOSpecDefault:
   import Support.*
 
-  def spec = suite("ScheduleMover")(
+  def spec = suite("MessageScheduler")(
     test("it moves once as soon as it starts, on the timer's boot tick") {
       for
         store <- started
@@ -66,7 +66,7 @@ object ScheduleMoverSpec extends ZIOSpecDefault:
       override def message: String = "unreachable"
 
     /**
-     * A mover and its timer running over a fresh store with nothing queued up.
+     * A scheduler and its timer running over a fresh store with nothing queued up.
      *
      * @return the store
      */
@@ -74,17 +74,17 @@ object ScheduleMoverSpec extends ZIOSpecDefault:
       InMemoryQueueStore.make.tap(moving)
 
     /**
-     * Start a timer and a mover over the store.
+     * Start a timer and a scheduler over the store.
      *
-     * @param store the store the mover moves in
+     * @param store the store the scheduler moves in
      * @return noop once both are forked
      */
     def moving(store: InMemoryQueueStore): UIO[Unit] =
       for
-        timer <- DueTimer.make(DueTimer.Config(Duration.Zero, Duration.Zero, backstop))
-        mover  = ScheduleMover(Monitor.Noop, store, timer, ScheduleMover.Config(limit = 100))
-        _     <- timer.run.fork
-        _     <- mover.run.fork
+        timer    <- Timer.make(Timer.Config(Duration.Zero, Duration.Zero, backstop))
+        scheduler = MessageScheduler(Monitor.Noop, store, timer, MessageScheduler.Config(limit = 100))
+        _        <- timer.run.fork
+        _        <- scheduler.run.fork
       yield ()
 
     /**

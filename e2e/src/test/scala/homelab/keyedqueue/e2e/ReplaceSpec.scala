@@ -30,7 +30,7 @@ object ReplaceSpec extends ZIOSpecDefault:
           b     <- client(dkq.b)
           _     <- a.enqueue(EnqueueRequest(name, message("m1", "v1")))
           first <- b.dequeue(DequeueRequest(name, 5.seconds, 1))
-          _     <- a.enqueue(EnqueueRequest(name, message("m1", "v2"), OnDuplicate.Replace))
+          _     <- a.enqueue(EnqueueRequest(name, message("m1", "v2"), DuplicatePolicy.Replace))
           _     <- settle(b, first)
           next  <- a.dequeue(DequeueRequest(name, 5.seconds, 1))
           _     <- settle(a, next)
@@ -47,7 +47,7 @@ object ReplaceSpec extends ZIOSpecDefault:
           _     <- a.enqueue(EnqueueRequest(name, message("m1", "v1")))
           first <- b.dequeue(DequeueRequest(name, 5.seconds, 1))
           _     <- ZIO.sleep(5.millis) // a different millisecond, so a different sent_at
-          _     <- a.enqueue(EnqueueRequest(name, message("m1", "v1"), OnDuplicate.Replace))
+          _     <- a.enqueue(EnqueueRequest(name, message("m1", "v1"), DuplicatePolicy.Replace))
           _     <- settle(b, first)
           next  <- a.dequeue(DequeueRequest(name, 1.second, 1))
         yield assertTrue(delivered(first) == Chunk("v1" -> 1), next == DequeueResponse.Idle)

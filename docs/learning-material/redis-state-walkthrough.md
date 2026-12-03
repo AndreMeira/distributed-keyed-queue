@@ -131,7 +131,7 @@ ready        {}                       NOT added: the key waits
 ```
 
 The key is accounted for by the partition's `delayed` alone, its member naming queue and key, until the backoff
-mover releases it when the wait ends — which is also what stops a producer adding it back to `ready` in the
+scheduler releases it when the wait ends — which is also what stops a producer adding it back to `ready` in the
 meantime.
 
 **Naming something the claim does not own** — another key's message, or one already settled — changes
@@ -178,7 +178,7 @@ payloads:k1  unchanged
 attempts:k1  unchanged                a reclaim IS a delivery that did not finish, and it shows
 ```
 
-**Elapsed backoff** — `delayed` says the wait is over (the backoff mover's `backoff.lua`, not the watchdog's):
+**Elapsed backoff** — `delayed` says the wait is over (the backoff scheduler's `backoff.lua`, not the watchdog's):
 
 ```
 delayed      {}

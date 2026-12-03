@@ -14,7 +14,7 @@ import zio.{ Duration, NonEmptyChunk }
  * backoff applies to the key that claim holds. Non-empty by construction, so every settle the store sees
  * moves something.
  *
- * @param claimed the claim being settled against, and the token that authorises it
+ * @param claim the claim being settled against, and the token that authorises it
  * @param outcomes what became of each message named. A claim may be settled piece by piece: what is not
  *                 named here stays owed, and the claim ends — releasing the key — once nothing is
  * @param retryAfter how long the key should wait before anyone works it again, when a failure asked for it;
@@ -22,7 +22,7 @@ import zio.{ Duration, NonEmptyChunk }
  *                   standing
  */
 final case class Settlement(
-  claimed: Claim,
+  claim: Claim,
   outcomes: NonEmptyChunk[Outcome],
   retryAfter: Option[Duration],
 )

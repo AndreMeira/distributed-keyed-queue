@@ -2,7 +2,7 @@ package homelab.keyedqueue.client.queue.managed
 
 
 import homelab.keyedqueue.client.ServiceError
-import homelab.keyedqueue.client.queue.model.{ Message, MessageId, MessageKey, OnDuplicate, Receipt, Verdict }
+import homelab.keyedqueue.client.queue.model.{ DuplicatePolicy, Message, MessageId, MessageKey, Receipt, Verdict }
 import homelab.keyedqueue.client.queue.request.*
 import homelab.keyedqueue.client.queue.response.*
 import homelab.keyedqueue.client.queue.{ MessageDecoder, MessageEncoder, Partition }
@@ -67,10 +67,10 @@ object ManagedProducerSpec extends ZIOSpecDefault:
       for
         client    <- fake
         keeping   <- Provider(client).producer[Order](Provider.ProducerConfig("orders"))
-        replacing <- Provider(client).producer[Order](Provider.ProducerConfig("orders", OnDuplicate.Replace))
+        replacing <- Provider(client).producer[Order](Provider.ProducerConfig("orders", DuplicatePolicy.Replace))
         _         <- keeping.emit(order) *> replacing.emit(order)
         sent      <- client.sent.get
-      yield assertTrue(sent.map(_.onDuplicate) == Chunk(OnDuplicate.KeepFirst, OnDuplicate.Replace))
+      yield assertTrue(sent.map(_.duplicatePolicy) == Chunk(DuplicatePolicy.KeepFirst, DuplicatePolicy.Replace))
     },
     test("emitMany sends each in order") {
       for

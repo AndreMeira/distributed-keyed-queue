@@ -7,7 +7,7 @@ import zio.*
 
 
 /**
- * The repair loop: revoke lapsed claims. Releasing keys whose backoff has ended is the [[BackoffMover]]'s.
+ * The repair loop: revoke lapsed claims. Releasing keys whose backoff has ended is the [[BackoffScheduler]]'s.
  *
  * Runs on every instance without coordination: the sweep is idempotent, so there is no leader election and
  * no single instance whose death stops repair.

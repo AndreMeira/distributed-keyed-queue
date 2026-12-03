@@ -5,7 +5,7 @@ import homelab.keyedqueue.domain.model.queue.{ Claim, Settlement }
 import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import homelab.keyedqueue.domain.request.queue.SettleRequest
 import homelab.keyedqueue.domain.request.queue.SettleRequest.MessageOutcome
-import homelab.keyedqueue.domain.service.maintenance.{ DueTimer, MaintenanceSpecSupport }
+import homelab.keyedqueue.domain.service.maintenance.{ MaintenanceSpecSupport, Timer }
 import homelab.keyedqueue.domain.service.validation.QueueInputValidation
 import homelab.keyedqueue.domain.types.*
 import zio.*
@@ -99,7 +99,7 @@ object SettleUseCaseSpec extends ZIOSpecDefault:
      * @param store what it settles in
      * @param timer what it asks for a tick
      */
-    final case class Fixture(settle: SettleUseCase, store: InMemoryQueueStore, timer: DueTimer)
+    final case class Fixture(settle: SettleUseCase, store: InMemoryQueueStore, timer: Timer)
 
     /**
      * A fresh use case over a fresh store, with a timer that is built but not firing; its backstop is an hour, so
@@ -110,7 +110,7 @@ object SettleUseCaseSpec extends ZIOSpecDefault:
     def setUp: UIO[Fixture] =
       for
         store <- InMemoryQueueStore.make
-        timer <- DueTimer.make(DueTimer.Config(Duration.Zero, Duration.Zero, 1.hour))
+        timer <- Timer.make(Timer.Config(Duration.Zero, Duration.Zero, 1.hour))
         settle = SettleUseCase(store, QueueInputValidation(UseCaseSpecSupport.limits), timer)
       yield Fixture(settle, store, timer)
 

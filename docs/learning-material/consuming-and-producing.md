@@ -94,7 +94,7 @@ harmless. For a value that states something rather than reports an event, where 
 delivering, ask the producer to replace instead:
 
 ```scala
-producer <- Provider(client).producer[Order](Provider.ProducerConfig("orders", OnDuplicate.Replace))
+producer <- Provider(client).producer[Order](Provider.ProducerConfig("orders", DuplicatePolicy.Replace))
 ```
 
 The replacement takes the queued message's place in line; a copy already in flight stays with its consumer, and

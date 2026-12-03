@@ -5,7 +5,7 @@ import com.google.protobuf.ByteString
 import com.google.protobuf.duration.Duration as ProtoDuration
 import com.google.protobuf.timestamp.Timestamp
 import homelab.common.error.ApplicationError
-import homelab.keyedqueue.domain.model.queue.{ Message, OnDuplicate }
+import homelab.keyedqueue.domain.model.queue.{ DuplicatePolicy, Message }
 import homelab.keyedqueue.domain.model.queue.Settlement.Result
 import homelab.keyedqueue.domain.request.queue.{ DequeueRequest, EnqueueRequest, HeartbeatRequest, ScheduleRequest, SettleRequest }
 import homelab.keyedqueue.domain.request.lock.*
@@ -116,9 +116,9 @@ object Inbound:
    * What a message does to a duplicate. Unset reads as `KeepFirst`, which is protobuf's zero; a value this service
    * does not know is refused rather than guessed.
    */
-  private given PartialTransformer[v1.OnDuplicate, OnDuplicate] = PartialTransformer:
-    case v1.OnDuplicate.ON_DUPLICATE_KEEP_FIRST => succeed(OnDuplicate.KeepFirst)
-    case v1.OnDuplicate.ON_DUPLICATE_REPLACE    => succeed(OnDuplicate.Replace)
+  private given PartialTransformer[v1.OnDuplicate, DuplicatePolicy] = PartialTransformer:
+    case v1.OnDuplicate.ON_DUPLICATE_KEEP_FIRST => succeed(DuplicatePolicy.KeepFirst)
+    case v1.OnDuplicate.ON_DUPLICATE_REPLACE    => succeed(DuplicatePolicy.Replace)
     case other                                  => fail(s"an on_duplicate this service knows is required, got ${other.value}")
 
   /** A settle that does not say what the consumer decided cannot be acted on. */
@@ -184,7 +184,7 @@ object Inbound:
      * @return the domain request, or a [[DecodingError]] when the `v1.EnqueueRequest` has no message
      */
     def toDomain: Either[DecodingError, EnqueueRequest] =
-      decoded(request.transformIntoPartial[EnqueueRequest])
+      decoded(request.intoPartial[EnqueueRequest].withFieldRenamed(_.onDuplicate, _.duplicatePolicy).transform)
 
   extension (request: v1.ScheduleRequest)
     /**
@@ -192,7 +192,7 @@ object Inbound:
      *         `deliver_after` reads as zero, which validation refuses with the request's other problems
      */
     def toDomain: Either[DecodingError, ScheduleRequest] =
-      decoded(request.transformIntoPartial[ScheduleRequest])
+      decoded(request.intoPartial[ScheduleRequest].withFieldRenamed(_.onDuplicate, _.duplicatePolicy).transform)
 
   extension (request: v1.DequeueRequest)
     /** @return the domain request, or a [[DecodingError]] saying why the `v1.DequeueRequest` cannot be read */

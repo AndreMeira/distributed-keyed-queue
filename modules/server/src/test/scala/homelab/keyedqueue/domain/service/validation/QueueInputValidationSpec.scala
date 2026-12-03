@@ -7,7 +7,7 @@ import homelab.common.orFail
 import homelab.keyedqueue.SpecHelper.Helper
 import homelab.keyedqueue.domain.error.InvalidInput
 import homelab.keyedqueue.domain.model.queue.Settlement.Result
-import homelab.keyedqueue.domain.model.queue.{ Claim, Demand, Message, OnDuplicate, Renewal, ScheduledSubmission, Settlement, Submission }
+import homelab.keyedqueue.domain.model.queue.{ Claim, Demand, DuplicatePolicy, Message, Renewal, ScheduledSubmission, Settlement, Submission }
 import homelab.keyedqueue.domain.request.lock.*
 import homelab.keyedqueue.domain.request.queue.SettleRequest.MessageOutcome
 import homelab.keyedqueue.domain.request.queue.{ DequeueRequest, EnqueueRequest, ScheduleRequest, SettleRequest }
@@ -110,7 +110,7 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
       )
     },
     test("a schedule with a delay within the horizon is accepted as it was asked") {
-      val parsed = validation.parse(ScheduleRequest("jobs", Helper.requestMessage("k1"), 5.minutes, OnDuplicate.KeepFirst))
+      val parsed = validation.parse(ScheduleRequest("jobs", Helper.requestMessage("k1"), 5.minutes, DuplicatePolicy.KeepFirst))
       assertTrue(parsed.toEither.map(_.delay) == Right(5.minutes))
     },
     test("a schedule with no delay, a zero one or a negative one is refused: deliver now is an enqueue") {
@@ -126,23 +126,23 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
       )
     },
     test("a schedule's bad delay is reported with its message's and queue's problems") {
-      val parsed = validation.parse(ScheduleRequest("", Helper.requestMessage(""), Duration.Zero, OnDuplicate.KeepFirst))
+      val parsed = validation.parse(ScheduleRequest("", Helper.requestMessage(""), Duration.Zero, DuplicatePolicy.KeepFirst))
       assertTrue(
         parsed.toEither ==
           Left(NonEmptyChunk(InvalidInput.EmptyQueueName, InvalidInput.EmptyMessageKey, InvalidInput.NonPositiveDeliverAfter))
       )
     },
     test("a message without an id is refused: it is what the store addresses it by") {
-      val parsed = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1", messageId = ""), OnDuplicate.KeepFirst))
+      val parsed = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1", messageId = ""), DuplicatePolicy.KeepFirst))
       assertTrue(parsed.toEither == Left(NonEmptyChunk(InvalidInput.EmptyMessageId)))
     },
     test("a message without an encoding is refused: it is how a consumer knows to read the payload") {
-      val parsed = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1").copy(encoding = ""), OnDuplicate.KeepFirst))
+      val parsed = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1").copy(encoding = ""), DuplicatePolicy.KeepFirst))
       assertTrue(parsed.toEither == Left(NonEmptyChunk(InvalidInput.EmptyEncoding)))
     },
     test("an empty encoding is reported with the message's other problems") {
       val message = Helper.requestMessage("", messageId = "").copy(encoding = "")
-      val parsed  = validation.parse(EnqueueRequest("jobs", message, OnDuplicate.KeepFirst))
+      val parsed  = validation.parse(EnqueueRequest("jobs", message, DuplicatePolicy.KeepFirst))
       assertTrue(
         parsed.toEither == Left(NonEmptyChunk(InvalidInput.EmptyMessageKey, InvalidInput.EmptyMessageId, InvalidInput.EmptyEncoding))
       )
@@ -150,36 +150,36 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
     test("a well-formed enqueue is parsed into what the store takes") {
       // As with settle: what comes back carries a QueueName, a MessageKey and a MessageId, none of which
       // the request can express — so the use case has nothing unchecked left to reach for.
-      val parsed = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1"), OnDuplicate.KeepFirst))
+      val parsed = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1"), DuplicatePolicy.KeepFirst))
       assertTrue(
         parsed.toEither == Right(
           Submission(
             QueueName("jobs"),
             Message(MessageKey("k1"), MessageId("m1"), "test.Text/v1", "application/json", None, Chunk.empty),
-            OnDuplicate.KeepFirst,
+            DuplicatePolicy.KeepFirst,
           )
         )
       )
     },
     test("what a message does to a duplicate is carried to the store as it was asked") {
-      val replacing = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1"), OnDuplicate.Replace))
-      val keeping   = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1"), OnDuplicate.KeepFirst))
-      val schedule  = validation.parse(ScheduleRequest("jobs", Helper.requestMessage("k1"), 5.minutes, OnDuplicate.Replace))
+      val replacing = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1"), DuplicatePolicy.Replace))
+      val keeping   = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1"), DuplicatePolicy.KeepFirst))
+      val schedule  = validation.parse(ScheduleRequest("jobs", Helper.requestMessage("k1"), 5.minutes, DuplicatePolicy.Replace))
       assertTrue(
-        replacing.toEither.map(_.onDuplicate) == Right(OnDuplicate.Replace),
-        keeping.toEither.map(_.onDuplicate) == Right(OnDuplicate.KeepFirst),
-        schedule.toEither.map(_.submission.onDuplicate) == Right(OnDuplicate.Replace),
+        replacing.toEither.map(_.duplicatePolicy) == Right(DuplicatePolicy.Replace),
+        keeping.toEither.map(_.duplicatePolicy) == Right(DuplicatePolicy.KeepFirst),
+        schedule.toEither.map(_.submission.duplicatePolicy) == Right(DuplicatePolicy.Replace),
       )
     },
     test("a request with nothing wrong passes") {
-      val enqueue = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1"), OnDuplicate.KeepFirst))
+      val enqueue = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("k1"), DuplicatePolicy.KeepFirst))
       val dequeue = validation.parse(DequeueRequest("jobs", 1.second, maxBatch = 1))
       assertTrue(enqueue.toEither.isRight, dequeue.toEither.isRight)
     },
     test("two problems in one request are both reported") {
       // The whole reason validation is not a pair of ifs: a caller that got one error, fixed it and got the
       // next would need two round trips to learn what a single answer can tell it.
-      for failure <- validation.parse(EnqueueRequest("", Helper.requestMessage(""), OnDuplicate.KeepFirst)).orFail.flip
+      for failure <- validation.parse(EnqueueRequest("", Helper.requestMessage(""), DuplicatePolicy.KeepFirst)).orFail.flip
       yield assertTrue(
         failure == ValidationError(NonEmptyChunk(InvalidInput.EmptyQueueName, InvalidInput.EmptyMessageKey)),
         // Both problems reach the caller. Asserted by containment rather than as one joined string: how
@@ -191,8 +191,8 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
     },
     test("one problem is reported alone") {
       for
-        noQueue <- validation.parse(EnqueueRequest("", Helper.requestMessage("k1"), OnDuplicate.KeepFirst)).orFail.flip
-        noKey   <- validation.parse(EnqueueRequest("jobs", Helper.requestMessage(""), OnDuplicate.KeepFirst)).orFail.flip
+        noQueue <- validation.parse(EnqueueRequest("", Helper.requestMessage("k1"), DuplicatePolicy.KeepFirst)).orFail.flip
+        noKey   <- validation.parse(EnqueueRequest("jobs", Helper.requestMessage(""), DuplicatePolicy.KeepFirst)).orFail.flip
       yield assertTrue(
         noQueue == ValidationError(NonEmptyChunk(InvalidInput.EmptyQueueName)),
         noKey == ValidationError(NonEmptyChunk(InvalidInput.EmptyMessageKey)),
@@ -201,22 +201,22 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
     test("a queue name holding a colon is refused on every verb that names a queue") {
       // A colon in the name would let one queue and key spell another queue's Redis key (#77).
       val refused = Chunk(
-        validation.parse(EnqueueRequest("jobs:msgs:a", Helper.requestMessage("k1"), OnDuplicate.KeepFirst)).toEither,
-        validation.parse(ScheduleRequest("jobs:msgs:a", Helper.requestMessage("k1"), 5.minutes, OnDuplicate.KeepFirst)).toEither,
+        validation.parse(EnqueueRequest("jobs:msgs:a", Helper.requestMessage("k1"), DuplicatePolicy.KeepFirst)).toEither,
+        validation.parse(ScheduleRequest("jobs:msgs:a", Helper.requestMessage("k1"), 5.minutes, DuplicatePolicy.KeepFirst)).toEither,
         validation.parse(DequeueRequest("jobs:msgs:a", 1.second, maxBatch = 1)).toEither,
       )
       assertTrue(refused.forall(_.left.map(_.toChunk) == Left(Chunk(InvalidInput.ColonInQueueName))))
     },
     test("a queue name's colon is reported with the request's other problems, and an empty name only as empty") {
-      val colon = validation.parse(EnqueueRequest(":", Helper.requestMessage(""), OnDuplicate.KeepFirst))
-      val empty = validation.parse(EnqueueRequest("", Helper.requestMessage("k1"), OnDuplicate.KeepFirst))
+      val colon = validation.parse(EnqueueRequest(":", Helper.requestMessage(""), DuplicatePolicy.KeepFirst))
+      val empty = validation.parse(EnqueueRequest("", Helper.requestMessage("k1"), DuplicatePolicy.KeepFirst))
       assertTrue(
         colon.toEither == Left(NonEmptyChunk(InvalidInput.ColonInQueueName, InvalidInput.EmptyMessageKey)),
         empty.toEither == Left(NonEmptyChunk(InvalidInput.EmptyQueueName)),
       )
     },
     test("a key and a message id may hold colons") {
-      val parsed = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("a:ready", messageId = "m:1"), OnDuplicate.KeepFirst))
+      val parsed = validation.parse(EnqueueRequest("jobs", Helper.requestMessage("a:ready", messageId = "m:1"), DuplicatePolicy.KeepFirst))
       assertTrue(parsed.toEither.map(_.message.key) == Right(MessageKey("a:ready")))
     },
     test("a settle whose receipt names a queue holding a colon is refused as unreadable") {
@@ -279,7 +279,7 @@ object QueueInputValidationSpec extends ZIOSpecDefault:
      * @return what the parse made of it
      */
     def schedule(delay: Duration): Validated[ScheduledSubmission] =
-      validation.parse(ScheduleRequest("jobs", Helper.requestMessage("k1"), delay, OnDuplicate.KeepFirst))
+      validation.parse(ScheduleRequest("jobs", Helper.requestMessage("k1"), delay, DuplicatePolicy.KeepFirst))
 
     /**
      * A settle nacking one message of [[claim]], asking its key to wait.

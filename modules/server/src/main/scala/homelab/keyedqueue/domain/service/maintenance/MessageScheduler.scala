@@ -9,12 +9,12 @@ import zio.*
 /**
  * The loop that appends scheduled messages to their key's line once they fall due.
  *
- * Woken by the [[DueTimer]]: on every tick it asks the store to move what is due, then asks the timer for a tick
+ * Woken by the [[Timer]]: on every tick it asks the store to move what is due, then asks the timer for a tick
  * at the next due time the store reports. Runs on every instance without coordination, as the watchdog does: a
  * move is idempotent, so one instance moves an entry and the others find it gone, and no instance's death stops
  * scheduled messages from arriving (the others' backstops move them, late).
  *
- * Every call to the store is measured as `ScheduleMover.move`: how many passes run, how long each takes, and
+ * Every call to the store is measured as `MessageScheduler.move`: how many passes run, how long each takes, and
  * how many fail. What a pass moved is not recorded: `Monitor` counts and times operations and nothing finer, on
  * purpose (`docs/research/tick-driven-mover.md`, "Metrics").
  *
@@ -25,7 +25,7 @@ import zio.*
  * @param timer what wakes it, and what it asks for the next wake-up
  * @param config how much one call may move
  */
-final class ScheduleMover(monitor: Monitor, store: QueueStore, timer: DueTimer, config: ScheduleMover.Config):
+final class MessageScheduler(monitor: Monitor, store: QueueStore, timer: Timer, config: MessageScheduler.Config):
 
   /**
    * Move due messages on every tick, for ever.
@@ -51,7 +51,7 @@ final class ScheduleMover(monitor: Monitor, store: QueueStore, timer: DueTimer, 
    */
   private def move: UIO[Unit] =
     monitor
-      .measure("ScheduleMover.move"):
+      .measure("MessageScheduler.move"):
         store.moveDue(config.limit)
       .flatMap(moved)
       .ignore
@@ -82,10 +82,10 @@ final class ScheduleMover(monitor: Monitor, store: QueueStore, timer: DueTimer, 
       case None     => ZIO.unit
 
 
-object ScheduleMover:
+object MessageScheduler:
 
   /**
-   * The slice of configuration the mover needs.
+   * The slice of configuration the scheduler needs.
    *
    * @param limit the most entries one call moves per part of the store
    */
