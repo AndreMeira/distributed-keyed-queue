@@ -144,8 +144,10 @@ object Outbound:
      *
      * @return the `v1.AcquireResponse`
      */
-    def toProto: v1.AcquireResponse = response match
-      case AcquireResponse.Unavailable                         => v1.AcquireResponse(acquired = false)
+    def toProto: v1.AcquireResponse = response match {
+      case AcquireResponse.Unavailable =>
+        v1.AcquireResponse(acquired = false)
+
       case AcquireResponse.Granted(receipt, token, until, ttl) =>
         v1.AcquireResponse(
           acquired = true,
@@ -154,6 +156,7 @@ object Outbound:
           Some(until.transformInto[Timestamp]),
           Some(ttl.transformInto[ProtoDuration]),
         )
+    }
 
   extension (response: ReleaseResponse)
     /** @return the `v1.ReleaseResponse` */
@@ -161,7 +164,14 @@ object Outbound:
 
   extension (response: RefreshResponse)
     /** @return the `v1.RefreshResponse`; a lost hold is `renewed = false` with no deadline */
-    def toProto: v1.RefreshResponse = response match
-      case RefreshResponse.Lost                => v1.RefreshResponse(renewed = false)
+    def toProto: v1.RefreshResponse = response match {
+      case RefreshResponse.Lost =>
+        v1.RefreshResponse(renewed = false)
+
       case RefreshResponse.Renewed(until, ttl) =>
-        v1.RefreshResponse(renewed = true, Some(until.transformInto[Timestamp]), Some(ttl.transformInto[ProtoDuration]))
+        v1.RefreshResponse(
+          renewed = true,
+          until.transformInto[Option[Timestamp]],
+          ttl.transformInto[Option[ProtoDuration]],
+        )
+    }

@@ -2,6 +2,7 @@ package homelab.keyedqueue.infrastructure.codecs.grpc.v1
 
 
 import homelab.keyedqueue.SpecHelper.Helper
+import homelab.keyedqueue.domain.response.lock.RefreshResponse
 import homelab.keyedqueue.domain.response.queue.{ DequeueResponse, HeartbeatResponse }
 import homelab.keyedqueue.domain.types.MessageKey
 import homelab.keyedqueue.infrastructure.codecs.grpc.v1.Outbound.toProto
@@ -38,5 +39,17 @@ object OutboundSpec extends ZIOSpecDefault:
     test("a heartbeat states the span its renewal runs for") {
       val proto = HeartbeatResponse(Chunk.empty, Instant.EPOCH, 30.seconds).toProto
       assertTrue(proto.leaseTtl.map(_.seconds).contains(30L))
+    },
+    test("a renewed hold states its new deadline and the span it runs for") {
+      val proto = RefreshResponse.Renewed(Instant.ofEpochSecond(1_700_000_000L, 5_000), 30.seconds).toProto
+      assertTrue(
+        proto.renewed,
+        proto.leaseExpiresAt.map(stamp => (stamp.seconds, stamp.nanos)).contains((1_700_000_000L, 5_000)),
+        proto.leaseTtl.map(_.seconds).contains(30L),
+      )
+    },
+    test("a lost hold states neither a deadline nor a span") {
+      val proto = RefreshResponse.Lost.toProto
+      assertTrue(!proto.renewed, proto.leaseExpiresAt.isEmpty, proto.leaseTtl.isEmpty)
     },
   )
