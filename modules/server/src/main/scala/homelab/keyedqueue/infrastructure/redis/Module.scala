@@ -80,7 +80,7 @@ object Module:
    *
    * @return the layer
    */
-  val wakes: ZLayer[Connection & KeyLayout & QueueConfig, ApplicationError, WakeConsumer] =
+  lazy val wakes: ZLayer[Connection & KeyLayout & QueueConfig, ApplicationError, WakeConsumer] =
     ZLayer.scoped:
       for
         connection <- ZIO.service[Connection]
@@ -95,7 +95,7 @@ object Module:
    *
    * @return the layer
    */
-  val lockScripts: ZLayer[Connection, ApplicationError, LockScripts] =
+  lazy val lockScripts: ZLayer[Connection, ApplicationError, LockScripts] =
     ZLayer(ZIO.serviceWithZIO[Connection](_.provide(LockScripts.make)))
 
   /**
@@ -103,7 +103,7 @@ object Module:
    *
    * @return the layer
    */
-  val connection: ZLayer[QueueConfig & KeyLayout, ApplicationError, Connection] = ZLayer.scoped:
+  lazy val connection: ZLayer[QueueConfig & KeyLayout, ApplicationError, Connection] = ZLayer.scoped:
     for
       config     <- ZIO.service[QueueConfig]
       layout     <- ZIO.service[KeyLayout]
@@ -116,7 +116,7 @@ object Module:
    *
    * @return the layer
    */
-  val layout: ZLayer[QueueConfig, Nothing, KeyLayout] = ZLayer:
+  lazy val layout: ZLayer[QueueConfig, Nothing, KeyLayout] = ZLayer:
     for config <- ZIO.service[QueueConfig]
     yield if config.cluster then KeyLayout.cluster else KeyLayout.single
 
@@ -126,7 +126,7 @@ object Module:
    *
    * @return the layer
    */
-  val scripts: ZLayer[Connection, ApplicationError, QueueScripts] =
+  lazy val scripts: ZLayer[Connection, ApplicationError, QueueScripts] =
     ZLayer(ZIO.serviceWithZIO[Connection](_.provide(QueueScripts.make)))
 
   /**
@@ -134,7 +134,7 @@ object Module:
    *
    * @return the layer
    */
-  val stores: ZLayer[
+  lazy val stores: ZLayer[
     Monitor & Connection & QueueScripts & LockScripts & QueueConfig & KeyLayout,
     Nothing,
     QueueStore & LockStore,

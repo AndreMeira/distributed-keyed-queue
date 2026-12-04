@@ -53,7 +53,7 @@ object Module:
    *
    * @return the layer
    */
-  val timers: ZLayer[Timers.Config, Nothing, Timers] = ZLayer:
+  lazy val timers: ZLayer[Timers.Config, Nothing, Timers] = ZLayer:
     for
       config    <- ZIO.service[Timers.Config]
       schedules <- Timer.make(config.schedules)
@@ -65,7 +65,7 @@ object Module:
    *
    * @return the layer
    */
-  val messageScheduler: ZLayer[Monitor & QueueStore & Timers & MessageScheduler.Config, Nothing, MessageScheduler] =
+  lazy val messageScheduler: ZLayer[Monitor & QueueStore & Timers & MessageScheduler.Config, Nothing, MessageScheduler] =
     ZLayer.fromFunction: (monitor: Monitor, store: QueueStore, timers: Timers, config: MessageScheduler.Config) =>
       MessageScheduler(monitor, store, timers.schedules, config)
 
@@ -74,7 +74,7 @@ object Module:
    *
    * @return the layer
    */
-  val backoffScheduler: ZLayer[Monitor & QueueStore & Timers & BackoffScheduler.Config, Nothing, BackoffScheduler] =
+  lazy val backoffScheduler: ZLayer[Monitor & QueueStore & Timers & BackoffScheduler.Config, Nothing, BackoffScheduler] =
     ZLayer.fromFunction: (monitor: Monitor, store: QueueStore, timers: Timers, config: BackoffScheduler.Config) =>
       BackoffScheduler(monitor, store, timers.backoffs, config)
 
@@ -83,7 +83,7 @@ object Module:
    *
    * @return the layer
    */
-  val watchdog: ZLayer[QueueStore & Watchdog.Config, Nothing, Watchdog] = ZLayer:
+  lazy val watchdog: ZLayer[QueueStore & Watchdog.Config, Nothing, Watchdog] = ZLayer:
     for
       store    <- ZIO.service[QueueStore]
       config   <- ZIO.service[Watchdog.Config]
@@ -95,7 +95,7 @@ object Module:
    *
    * @return the layer
    */
-  val lockCleanup: ZLayer[LockStore & LockCleanup.Config, Nothing, LockCleanup] = ZLayer:
+  lazy val lockCleanup: ZLayer[LockStore & LockCleanup.Config, Nothing, LockCleanup] = ZLayer:
     for
       store  <- ZIO.service[LockStore]
       config <- ZIO.service[LockCleanup.Config]

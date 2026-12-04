@@ -28,7 +28,7 @@ object Module:
    *
    * @return the layer
    */
-  val input: ZLayer[QueueInputValidation.Config, Nothing, QueueInputValidation] =
+  lazy val input: ZLayer[QueueInputValidation.Config, Nothing, QueueInputValidation] =
     ZLayer.fromFunction(QueueInputValidation.apply)
 
   /**
@@ -36,5 +36,5 @@ object Module:
    *
    * @return the layer
    */
-  val lockInput: ZLayer[LockInputValidation.Config, Nothing, LockInputValidation] =
+  lazy val lockInput: ZLayer[LockInputValidation.Config, Nothing, LockInputValidation] =
     ZLayer.fromFunction(LockInputValidation.apply)

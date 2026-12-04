@@ -21,10 +21,19 @@ import zio.ZLayer
  * parse, which is what enforces them. No adapter appears here, which is the property worth keeping.
  */
 object Module:
+
+  /** The DKQ use cases */
   type Provided = QueueUseCases & LockUseCases
+
+  /** What use cases need to be built */
   type Required =
     QueueStore & Watchdog & Timers & QueueInputValidation & QueueReadiness & LockStore & LockInputValidation & LockReadiness
 
+  /**
+   * The queue and lock use cases, as one layer.
+   *
+   * @return the layer
+   */
   lazy val layer: ZLayer[Required, ApplicationError, Provided] =
     queueUseCases ++ lockUseCases
 
@@ -33,7 +42,7 @@ object Module:
    *
    * @return the layer
    */
-  val queueUseCases: ZLayer[QueueStore & Watchdog & Timers & QueueInputValidation & QueueReadiness, Nothing, QueueUseCases] =
+  lazy val queueUseCases: ZLayer[QueueStore & Watchdog & Timers & QueueInputValidation & QueueReadiness, Nothing, QueueUseCases] =
     ZLayer.fromFunction: (store: QueueStore, watchdog: Watchdog, timers: Timers, validation: QueueInputValidation, readiness: QueueReadiness) =>
       QueueUseCases(
         enqueue = EnqueueUseCase(store, watchdog, validation),
@@ -48,7 +57,7 @@ object Module:
    *
    * @return the layer
    */
-  val lockUseCases: ZLayer[LockStore & LockInputValidation & LockReadiness, Nothing, LockUseCases] =
+  lazy val lockUseCases: ZLayer[LockStore & LockInputValidation & LockReadiness, Nothing, LockUseCases] =
     ZLayer.fromFunction: (store: LockStore, validation: LockInputValidation, readiness: LockReadiness) =>
       LockUseCases(
         acquire = LockAcquireUseCase(store, validation, readiness),

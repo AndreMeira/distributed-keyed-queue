@@ -33,7 +33,8 @@ final class LockReadiness(waiting: Ref[Map[LockName, Set[Queue[Unit]]]]):
       ZIO.foreachDiscard(queues)(queue => queue.offer(()))
 
   /**
-   * Wake every waiter this instance holds, whatever they wait on — the listener's error path.
+   * Wake every waiter this instance holds, whatever they wait on: what a reported gap ([[ReadinessSignal.Gap]])
+   * asks for, since any of their locks may have come free unannounced.
    *
    * @return noop
    */

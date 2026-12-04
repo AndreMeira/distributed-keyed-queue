@@ -47,7 +47,7 @@ object Module:
    *
    * @return the layer
    */
-  val readiness: ZLayer[Any, Nothing, QueueReadiness & LockReadiness] = ZLayer.fromZIOEnvironment:
+  lazy val readiness: ZLayer[Any, Nothing, QueueReadiness & LockReadiness] = ZLayer.fromZIOEnvironment:
     for
       queueReady <- QueueReadiness.make
       lockReady  <- LockReadiness.make

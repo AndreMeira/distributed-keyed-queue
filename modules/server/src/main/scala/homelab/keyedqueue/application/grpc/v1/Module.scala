@@ -80,7 +80,7 @@ object Module:
    *
    * @return the layer
    */
-  val service: ZLayer[QueueUseCases & Monitor, Nothing, QueueService] =
+  lazy val service: ZLayer[QueueUseCases & Monitor, Nothing, QueueService] =
     ZLayer.fromFunction: (monitor: Monitor, useCases: QueueUseCases) =>
       QueueService(monitor, useCases)
 
@@ -89,6 +89,6 @@ object Module:
    *
    * @return the layer
    */
-  val lockService: ZLayer[LockUseCases & Monitor, Nothing, LockService] =
+  lazy val lockService: ZLayer[LockUseCases & Monitor, Nothing, LockService] =
     ZLayer.fromFunction: (monitor: Monitor, useCases: LockUseCases) =>
       LockService(monitor, useCases)

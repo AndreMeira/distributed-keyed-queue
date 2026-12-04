@@ -113,7 +113,7 @@ final class WakeConsumer(
       current   <- positions.get
       from       = current.getOrElse(stream, WakeConsumer.EntryId.beginning)
       delivered <- entries(partition, StreamOffset.from[String](stream, from))
-      _         <- advanced(delivered)
+      _         <- recordPosition(delivered)
     yield Chunk.fromIterable(delivered.flatMap(WakeConsumer.wakeOf))
 
   /**
@@ -122,7 +122,7 @@ final class WakeConsumer(
    * @param delivered what the read returned, oldest first
    * @return noop
    */
-  private def advanced(delivered: List[StreamMessage[String, Array[Byte]]]): UIO[Unit] =
+  private def recordPosition(delivered: List[StreamMessage[String, Array[Byte]]]): UIO[Unit] =
     val ahead = delivered.map(entry => RedisKey(entry.getStream) -> WakeConsumer.EntryId(entry.getId)).toMap
     positions.update(_.map((stream, id) => stream -> ahead.getOrElse(stream, id)))
 
@@ -193,7 +193,7 @@ object WakeConsumer:
     opaque type Type <: String = String
 
     /** Where a stream nothing has been appended to stands: read after this and the first entry is next. */
-    val beginning: Type = "0-0"
+    val beginning: EntryId = "0-0"
 
     /**
      * An id, trusted.
@@ -201,7 +201,7 @@ object WakeConsumer:
      * @param value the id as Redis reported it
      * @return the id
      */
-    def apply(value: String): Type = value
+    def apply(value: String): EntryId = value
 
     /**
      * Where a stream stands, from what `XREVRANGE … COUNT 1` answered: the id of its newest entry, or
@@ -210,7 +210,7 @@ object WakeConsumer:
      * @param reply what Redis answered, absent when it answered nothing at all
      * @return the id to read after
      */
-    def apply(reply: Option[java.util.List[StreamMessage[String, Array[Byte]]]]): Type =
+    def apply(reply: Option[java.util.List[StreamMessage[String, Array[Byte]]]]): EntryId =
       reply.flatMap(_.asScala.toList.headOption).map(_.getId).getOrElse(beginning)
 
   /**
