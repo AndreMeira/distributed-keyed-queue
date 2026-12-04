@@ -34,7 +34,7 @@ object Module:
    *
    * @return the layer
    */
-  val validation: ZLayer[QueueConfig, Nothing, QueueInputValidation.Config] =
+  lazy val validation: ZLayer[QueueConfig, Nothing, QueueInputValidation.Config] =
     ZLayer.fromFunction((config: QueueConfig) =>
       QueueInputValidation.Config(config.maxWait, config.maxBatchLimit, config.maxScheduleAhead, config.maxRetryAfter)
     )
@@ -45,7 +45,7 @@ object Module:
    *
    * @return the layer
    */
-  val lockValidation: ZLayer[QueueConfig, Nothing, LockInputValidation.Config] =
+  lazy val lockValidation: ZLayer[QueueConfig, Nothing, LockInputValidation.Config] =
     ZLayer.fromFunction((config: QueueConfig) => LockInputValidation.Config(config.maxWait, config.lockMaxTtl))
 
   /**
@@ -53,7 +53,7 @@ object Module:
    *
    * @return the layer
    */
-  val watchdog: ZLayer[QueueConfig, Nothing, Watchdog.Config] =
+  lazy val watchdog: ZLayer[QueueConfig, Nothing, Watchdog.Config] =
     ZLayer.fromFunction((config: QueueConfig) => Watchdog.Config(config.sweepInterval, config.sweepLimit))
 
   /**
@@ -61,7 +61,7 @@ object Module:
    *
    * @return the layer
    */
-  val lockCleanup: ZLayer[QueueConfig, Nothing, LockCleanup.Config] =
+  lazy val lockCleanup: ZLayer[QueueConfig, Nothing, LockCleanup.Config] =
     ZLayer.fromFunction((config: QueueConfig) => LockCleanup.Config(config.lockTrimInterval, config.lockTrimGrace, config.sweepLimit))
 
   /**
@@ -69,7 +69,7 @@ object Module:
    *
    * @return the layer
    */
-  val timers: ZLayer[QueueConfig, Nothing, Timers.Config] =
+  lazy val timers: ZLayer[QueueConfig, Nothing, Timers.Config] =
     ZLayer.fromFunction((config: QueueConfig) =>
       Timers.Config(
         schedules = Timer.Config(config.scheduleFloor, config.scheduleSlack, config.scheduleBackstop),
@@ -82,7 +82,7 @@ object Module:
    *
    * @return the layer
    */
-  val backoffScheduler: ZLayer[QueueConfig, Nothing, BackoffScheduler.Config] =
+  lazy val backoffScheduler: ZLayer[QueueConfig, Nothing, BackoffScheduler.Config] =
     ZLayer.fromFunction((config: QueueConfig) => BackoffScheduler.Config(config.backoffLimit))
 
   /**
@@ -90,5 +90,5 @@ object Module:
    *
    * @return the layer
    */
-  val messageScheduler: ZLayer[QueueConfig, Nothing, MessageScheduler.Config] =
+  lazy val messageScheduler: ZLayer[QueueConfig, Nothing, MessageScheduler.Config] =
     ZLayer.fromFunction((config: QueueConfig) => MessageScheduler.Config(config.scheduleLimit))

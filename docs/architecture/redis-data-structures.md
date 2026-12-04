@@ -2,7 +2,7 @@
 title: "What dkq keeps in Redis, and what each structure is for"
 type: architecture
 status: current
-updated: 2026-11-28
+updated: 2026-12-04
 tags: [redis, keys, data-structures, lua, claims, ordering, streams]
 ---
 
@@ -128,9 +128,10 @@ burst of due entries cannot trim unread ones.
 
 The trim is a budget shared by the partition, and it is denominated in entries rather than time: at a few
 thousand appends a second, a thousand entries is a fraction of a second of history. That only matters to a
-listener that is *away* — one reading continuously is a handful of entries behind — and a listener that
-reconnects announces every local queue before it resumes, precisely because `XREAD` cannot report having been
-trimmed past.
+listener that is *away* — one reading continuously is a handful of entries behind. A listener that comes back
+resumes from the id it holds, and `XREAD` cannot report having been trimmed past it, so entries trimmed while it
+was away are skipped without notice. That costs latency, never work: a waiter beside work whose wake was trimmed
+sleeps until its recheck or its patience, then looks anyway (R4 in [`guarantees.md`](guarantees.md)).
 
 ## What a message's life touches
 

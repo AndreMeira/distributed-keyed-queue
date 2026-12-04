@@ -48,7 +48,7 @@ object Module:
    * failure is narrowed to `AdapterError` so the whole graph fails with one type — reading the global SDK
    * is an effect that can fail, and a service that cannot build its monitor has not started.
    */
-  val monitor: ZLayer[Any, ApplicationError.AdapterError, Monitor] =
+  lazy val monitor: ZLayer[Any, ApplicationError.AdapterError, Monitor] =
     ZLayer.scoped:
       for
         otel    <- ZIO.attempt(GlobalOpenTelemetry.get()).mapError(OtelLoadError(_))

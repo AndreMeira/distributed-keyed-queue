@@ -6,12 +6,10 @@ import zio.*
 
 
 /**
- * One readiness token per queue: offered when a key becomes claimable, taken by the consumer that acts on
- * it.
+ * One readiness token per queue: offered when a key becomes claimable, taken by the consumer that acts on it.
  *
- * A coordination primitive, not a queue — it carries no work and knows nothing about Redis. A token says
- * "there may be something to claim"; what to do about one, and what becomes of it afterwards, is the
- * taker's. A token offered with nobody waiting is kept for the next look, and repeats collapse into one, so
+ * A token says "there may be something to claim"; what to do about one, and what becomes of it afterwards, is
+ * the taker's. A token offered with nobody waiting is kept for the next look, and repeats collapse into one, so
  * a spare costs one look and cannot pile up.
  *
  * See `docs/architecture/readiness-and-wake.md`.
@@ -21,10 +19,7 @@ import zio.*
 final class QueueReadiness(queues: Ref[Map[QueueName, Queue[Unit]]]):
 
   /**
-   * Announce that a queue may have work.
-   *
-   * Repeated announcements with nobody waiting collapse into one, which is sound because a consumer claims
-   * whatever it finds rather than the specific key it was told about.
+   * Announce that a queue may have work. Repeated announcements with nobody waiting collapse into one.
    *
    * @param queue what became claimable
    * @return noop
@@ -33,12 +28,8 @@ final class QueueReadiness(queues: Ref[Map[QueueName, Queue[Unit]]]):
     buffer(queue).flatMap(_.offer(())).unit
 
   /**
-   * Announce every queue this instance knows of.
-   *
-   * For the listener's error path. A read that failed may have been away long enough for wake entries to
-   * be trimmed past, and `XREAD` does not report having stepped over any — so after a failure the safe
-   * assumption is that something was announced and missed. Fires on a detectable event, never on a healthy
-   * read.
+   * Announce every queue this instance knows of: what a reported gap ([[ReadinessSignal.Gap]]) asks for, since
+   * any of them may have been announced and missed.
    *
    * @return noop
    */
@@ -58,13 +49,9 @@ final class QueueReadiness(queues: Ref[Map[QueueName, Queue[Unit]]]):
     buffer(queue).map(QueueReadiness.Signal(_))
 
   /**
-   * A queue's token buffer, made on first use.
-   *
-   * Read first, allocate only on a miss: the map is written once per name and read on every claim, so the
-   * common path is a single `Ref.get`. Two callers racing on a new name both build a buffer; one wins the
-   * update and the other takes the winner's, discarding its own.
-   *
-   * A new buffer starts with a token, so a queue nobody has announced still gets one look.
+   * A queue's token buffer, made on first use and starting with a token, so a queue nobody has announced still
+   * gets one look. Two callers racing on a new name both build a buffer; one wins, and the other takes the
+   * winner's and discards its own.
    *
    * @param name the queue whose buffer is wanted
    * @return the buffer
@@ -97,9 +84,9 @@ object QueueReadiness:
     /**
      * Take a token, waiting at most `patience` for one.
      *
-     * A wait that gives up may have taken a token it never saw — the timeout forks the take, and the fork
-     * can win as the timeout fires — so one is put back on every give-up, and on an interruption. The buffer
-     * holds one, so a spare costs one look and cannot pile up.
+     * A token is put back when the wait gives up or is interrupted, since a give-up cannot tell whether it took
+     * one; the buffer holds one, so a spare costs one look and cannot pile up
+     * (`docs/architecture/readiness-and-wake.md`).
      *
      * @param patience the longest to wait
      * @return whether a token was taken; never fails
