@@ -78,9 +78,9 @@ jobs:
 
       # The image is built for amd64 and arm64 (dockerBuildxPlatforms in build.sbt): QEMU runs the arm64 half of
       # the build on this amd64 runner, and buildx, which `Docker/publish` calls, pushes both under one tag.
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       # Pushes ghcr.io/andremeira/distributed-keyed-queue at both the SHA and `latest`
       # (dockerUpdateLatest in build.sbt).
